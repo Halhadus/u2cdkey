@@ -16,8 +16,6 @@ jobs:
       fail-fast: false
       matrix:
         python: ['3.11', '3.14']
-    env:
-      U2C_WORKSPACE: ${{ runner.temp }}/u2cdkey
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -39,6 +37,8 @@ jobs:
         run: |
           if [ -n "$BASE_SHA" ]; then python tools/check_version.py --base "$BASE_SHA"; else python tools/check_version.py; fi
       - name: Native and sanitizer tests
+        env:
+          U2C_WORKSPACE: ${{ runner.temp }}/u2cdkey
         run: python tools/ci.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
@@ -49,8 +49,6 @@ jobs:
   target:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    env:
-      U2C_WORKSPACE: ${{ runner.temp }}/u2cdkey
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -63,6 +61,8 @@ jobs:
       - run: sudo apt-get install -y build-essential libssl-dev zlib1g
       - run: python -m pip install -r requirements.txt
       - name: Target build, layout and complete offline validation
+        env:
+          U2C_WORKSPACE: ${{ runner.temp }}/u2cdkey
         run: python tools/ci.py --full
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
