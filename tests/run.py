@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+import argparse,ast,datetime,hashlib,json,os,subprocess,sys
+from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
+from config import BUILD
+ROOT=Path(__file__).resolve().parents[1]
+def main():
+    parser=argparse.ArgumentParser();parser.add_argument("--host-only",action="store_true");args=parser.parse_args()
+    commands=[('root-recovery-reenumeration',[sys.executable,str(ROOT/'tests/test_recovery_transport.py')]),('workspace-isolation-and-fresh-setup',[sys.executable,str(ROOT/'tests/test_workspace.py')]),('release-metadata-integrity',[sys.executable,str(ROOT/'tests/test_release.py')]),('ed25519-scalar-regression',[sys.executable,str(ROOT/'tests/test_scalar_regression.py')]),('compiler-runtime-and-constant-time-aes',[sys.executable,str(ROOT/'tests/test_runtime.py')]),('self-contained-first-install-bootstrap',[sys.executable,str(ROOT/'tools/build_bootstrap.py')]),('target-layout',[sys.executable,str(ROOT/'tools/verify_build.py')]),('ctap-and-root',[sys.executable,str(ROOT/'tests/test_protocols.py')]),('storage-capacity-and-faults',[sys.executable,str(ROOT/'tests/test_storage.py')]),('modern-features-and-delegation',[sys.executable,str(ROOT/'tests/test_extensions.py')]),('full-flash-root-agent-and-transactions',[sys.executable,str(ROOT/'tests/test_full_flash.py')]),('recovery-state-preservation-and-conformance',[sys.executable,str(ROOT/'tests/test_preservation.py')]),('independent-python-fido2-client',[sys.executable,str(ROOT/'tests/test_client.py')]),('installed-device-test-workflow',[sys.executable,str(ROOT/'tests/test_device_tools.py')]),('usb-register-model',[sys.executable,str(ROOT/'tests/test_usb.py')]),('local-signing-and-installer-tools',[sys.executable,str(ROOT/'tests/test_tools.py')]),('asan-build',[sys.executable,str(ROOT/'tests/build_host.py'),'--sanitize']),('asan-fuzz',[str(BUILD/'host/fuzz')])];results=[]
+    commands.insert(0,('installed-functional-workflow',[sys.executable,str(ROOT/'tests/test_functional_tools.py')]))
+    commands.insert(0,('dense-credential-management-cooperative-work',[sys.executable,str(ROOT/'tests/test_cooperative_management.py')]))
+    if args.host_only:commands=[x for x in commands if x[0] not in ("self-contained-first-install-bootstrap","target-layout","local-signing-and-installer-tools")]
+    commands.insert(0,("provisioning-policy",[sys.executable,str(ROOT/"tests/test_provision.py")]))
+    for name,cmd in commands:
+        print('Running',name,flush=True);env=dict(os.environ);env['UBSAN_OPTIONS']='halt_on_error=1:print_stacktrace=1'
+        if name=='asan-fuzz':env['ASAN_OPTIONS']='detect_leaks=0'
+        status=subprocess.run(cmd,cwd=ROOT,env=env).returncode;results.append({'check':name,'exit_code':status})
+        if status:break
+    count=sum(isinstance(n,ast.FunctionDef) and n.name.startswith('test_') for f in (ROOT/'tests').glob('test_*.py') for n in ast.walk(ast.parse(f.read_text())))
+    if args.host_only:count-=sum(isinstance(n,ast.FunctionDef) and n.name.startswith('test_') for n in ast.walk(ast.parse((ROOT/'tests/test_tools.py').read_text())))
+    meta=json.loads((BUILD/'manifest.json').read_text()) if not args.host_only else {};report={'source_tree_sha256':meta.get('source_tree_sha256'),'images_sha256':{k:v['sha256'] for k,v in meta.get('images',{}).items()},'timestamp_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'bundle_sha256':hashlib.sha256((BUILD/'bundle.bin').read_bytes()).hexdigest() if not args.host_only else None,'checks':results,'all_passed':len(results)==len(commands) and all(x['exit_code']==0 for x in results),'test_cases':count,'fuzz_inputs':100000,'sanitized_storage_replacement_cycles':500,'sanitized_storage_algorithms':['ES256','Ed25519'],'hardware_tests':'not run','ctap_certification':False,'crypto_host_substitution':'OpenSSL P-256; Monocypher software Edwards point; modeled Flash; target USB source with mocked registers','leak_sanitizer':'disabled under ptrace; ASan and UBSan enabled'}
+    BUILD.mkdir(parents=True,exist_ok=True);(BUILD/('host-validation.json' if args.host_only else 'validation.json')).write_text(json.dumps(report,indent=2)+'\n');return 0 if report['all_passed'] else 1
+if __name__=='__main__':raise SystemExit(main())

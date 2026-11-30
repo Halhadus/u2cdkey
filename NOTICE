@@ -1,0 +1,22 @@
+U2C Key experimental firmware
+Local code: GPL-3.0-or-later, except files retaining separate upstream licenses.
+
+Includes portions of Halhadus/ultimate2c-dongle, Copyright (C) 2026 Halhadus
+<eneshakans45@proton.me>, and its GPL-licensed U2C Firmware Toolkit flash
+transport subset from Halhadus/ultimate2c-xbox-media. Original file notices remain.
+
+firmware/startup.S derives from Telink Semiconductor B87 startup under Apache-2.0.
+The build links pinned Telink SDK drivers and crypto library under Apache-2.0.
+The original bootloader is replaced; normal installs/updates preserve calibration/unit sectors. Owner-authorized full-Flash images may replace every sector.
+No vendor firmware or unit dump is distributed.
+
+Mbed TLS source is used under Apache-2.0; its source notices and license are retained.
+TinyCrypt is used under BSD-3-Clause; its source notices and license are retained.
+See SOURCES.md and third_party licenses for provenance and local adaptations.
+
+This project is independent of 8BitDo, Telink, Yubico and the FIDO Alliance.
+No certification or manufacturer security assurance is claimed.
+
+Monocypher 4.0.2 source is included under its BSD-2-Clause option; see its LICENSE.md.
+
+BearSSL aes_ct: Copyright Thomas Pornin, MIT license; see third_party/bearssl/LICENSE.txt.

@@ -1,0 +1,14 @@
+{
+  "description": "Public deterministic Ed25519 incomplete-reduction regression vectors; not production key material.",
+  "vectors": [
+    {
+      "actual_public_and_signature": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511aa82c5fe83777bf088f97a670a46283eaef65c4ab7a5752ab48ac340b1a40d17edc09b11eac7c4aa9d6c022e7cbad858097dab8bc5deb8d5b6253c928b65272d4"
+    },
+    {
+      "actual_public_and_signature": "472d1d69fb50cd6ba2eb2874039265a58b0b29de99bf2b6b397ea5890b068752d6e561d9b697c692090365dd8fd7dfd482a1e0f00c21fbd975094d8619f35855e1320291d3048fe32ee6c09f69c4b4e0a1ce52e02c2bfdd7aa9db0b5c25c0045"
+    },
+    {
+      "actual_public_and_signature": "472d1d69fb50cd6ba2eb2874039265a58b0b29de99bf2b6b397ea5890b068752e0440a027d0e199e3fba95ef56336d046afdf47b907b6c0fab9c3fd206543e6fb8db1a1e1753dee04f82037d89224a740e9e9827dd4bed1bade05aad2e8e0fb2"
+    }
+  ]
+}

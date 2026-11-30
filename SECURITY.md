@@ -1,0 +1,21 @@
+# Security
+
+Report security vulnerabilities using [private vulnerability reporting](https://github.com/Halhadus/u2cdkey/security/advisories/new). Include the affected version, reproduction steps and expected result. Ordinary bugs belong in [Issues](https://github.com/Halhadus/u2cdkey/issues).
+
+## User presence and PIN
+
+The receiver has no button. Firmware grants user presence automatically, including registration, authentication and reset. An application that has access to the USB interface can therefore initiate operations that would normally require a touch.
+
+A CTAP PIN provides user verification. PIN retries, token permissions, RP binding and AlwaysUV are enforced by the authenticator. A PIN does not add a physical confirmation step.
+
+## Firmware updates
+
+The bootloader verifies an application's owner signature before booting it. Application updates check the signature, image digest, address range and version before erasing the application. Delegated keys are limited to application updates.
+
+The owner key can authorize a full-Flash image, including a new bootloader, trust key or partition layout. This also permits an intentional reset of update policy. Root replacement uses an SRAM maintenance program and commits the boot header last; a power failure during replacement can still leave the receiver without USB recovery.
+
+## Physical access
+
+This receiver uses an MCU and external Flash, with no secure element or supported immutable secure-boot chain. Runtime SWire disabling and Flash block protection limit normal access but do not prevent extraction by an attacker with physical access. Full Flash backups contain authenticator secrets.
+
+U2CDKey is experimental and is not FIDO- or FIPS-certified. Cryptographic dependencies and local changes are listed in [SOURCES.md](SOURCES.md).

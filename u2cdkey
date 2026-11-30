@@ -1,0 +1,7 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+import argparse,os,sys
+from pathlib import Path
+root=Path(__file__).resolve().parent;p=argparse.ArgumentParser(add_help=False);p.add_argument('--workspace',type=Path,default=Path(os.environ.get('U2C_WORKSPACE',root/'workspace')));a,_=p.parse_known_args();python=a.workspace.expanduser().resolve()/'env/venv/bin/python'
+if not python.exists():raise SystemExit('First run: python3 '+str(root/'tools/setup_workspace.py')+' --workspace '+str(a.workspace))
+os.execv(str(python),[str(python),str(root/'tools/cli.py'),*sys.argv[1:]])
