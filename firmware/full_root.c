@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later. Authenticate/stage a RAM-only full-Flash rewriter before replacing root. */
 #include "key.h"
 #include "mbedtls/sha256.h"
+RAM int root_stage_data(unsigned,const uint8_t *,unsigned,unsigned);
 static FullManifest pending;
 static unsigned offset,receiving,pending_address;
 int full_pending(void) { FullManifest m;unsigned address;return full_latest(&m,&address)!=0; }
@@ -17,7 +18,7 @@ unsigned full_update_request(const uint8_t *p,unsigned n,uint8_t *out) {
         memcpy(&pending,&m,sizeof(m));pending_address=target;offset=0;
         for(unsigned a=APP_BASE;a<APP_BASE+m.agent_size;a+=4096) { if(!flash_erase_safe(a)) { out[0]=0x7f;return 1; }platform_poll(); }receiving=1;out[0]=0;return 1;
     }
-    if(n>5 && n<=261 && p[0]==8 && receiving && le32(p+1)==offset && n-5<=pending.agent_size-offset) { if(!flash_write_safe(APP_BASE+offset,p+5,n-5)) { out[0]=0x7f;return 1; }offset+=n-5;out[0]=0;return 1; }
+    if(n>5 && n<=261 && p[0]==8 && receiving && le32(p+1)==offset && n-5<=pending.agent_size-offset) { if(!root_stage_data(offset,p+5,n-5,pending.agent_size)) { receiving=0;out[0]=0x7f;return 1; }offset+=n-5;out[0]=0;return 1; }
     if(n==1 && p[0]==9 && receiving && offset==pending.agent_size) {
         uint8_t b[128],digest[32],h[32];mbedtls_sha256_context sha;mbedtls_sha256_init(&sha);mbedtls_sha256_starts_ret(&sha,0);
         for(unsigned i=0;i<offset;i+=128) { unsigned z=offset-i;if(z>128) z=128;if(!flash_read_safe(APP_BASE+i,b,z)) return 1;mbedtls_sha256_update_ret(&sha,b,z);platform_poll(); }mbedtls_sha256_finish_ret(&sha,digest);mbedtls_sha256_free(&sha);

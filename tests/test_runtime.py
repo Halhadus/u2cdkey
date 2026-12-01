@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-import ctypes,random,subprocess,unittest
+import ctypes,hashlib,random,subprocess,unittest
 from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
@@ -16,6 +16,14 @@ class RuntimeTests(unittest.TestCase):
             for value in (*edges,*[rng.getrandbits(64) for _ in range(128)]):
                 for bits in range(64):
                     expected=(value<<bits if kind=='left' else (value-(1<<64) if value>>63 else value)>>bits if kind=='signed' else value>>bits)&mask;self.assertEqual(fn(value,bits),expected,(name,value,bits))
+    def test_sha512_streaming_against_hashlib(self):
+        lib=ctypes.CDLL(str(build()));lib.crypto_sha512_update.argtypes=[ctypes.c_void_p,ctypes.c_void_p,ctypes.c_size_t];rng=random.Random(902)
+        for size in (*range(260),511,512,513,1025,4097,65537):
+            data=rng.randbytes(size)
+            for stride in (1,127,128,173,4096):
+                ctx=ctypes.create_string_buffer(256);out=ctypes.create_string_buffer(64);lib.crypto_sha512_init(ctx)
+                for at in range(0,size,stride):chunk=data[at:at+stride];lib.crypto_sha512_update(ctx,chunk,len(chunk))
+                lib.crypto_sha512_final(ctx,out);self.assertEqual(out.raw,hashlib.sha512(data).digest())
     def test_constant_time_aes_backend_against_openssl(self):
         lib=ctypes.CDLL(str(build()));rng=random.Random(901);ctx=ctypes.create_string_buffer(1024);lib.mbedtls_aes_crypt_cbc.argtypes=[ctypes.c_void_p,ctypes.c_int,ctypes.c_size_t,ctypes.c_void_p,ctypes.c_void_p,ctypes.c_void_p]
         for bits in (128,192,256):

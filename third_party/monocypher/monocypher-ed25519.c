@@ -148,26 +148,19 @@ static void sha512_compress(crypto_sha512_ctx *ctx)
 	u64 e = ctx->hash[4];    u64 f = ctx->hash[5];
 	u64 g = ctx->hash[6];    u64 h = ctx->hash[7];
 
-	FOR (j, 0, 16) {
-		u64 in = K[j] + ctx->input[j];
+	// Share the round body; the schedule still uses the same 16-word ring.
+	FOR (round, 0, 80) {
+		size_t j = round & 15;
+		if (round >= 16) {
+			ctx->input[j] += lit_sigma1(ctx->input[(j- 2) & 15]);
+			ctx->input[j] += lit_sigma0(ctx->input[(j-15) & 15]);
+			ctx->input[j] +=            ctx->input[(j- 7) & 15];
+		}
+		u64 in = K[round] + ctx->input[j];
 		u64 t1 = big_sigma1(e) + ch (e, f, g) + h + in;
 		u64 t2 = big_sigma0(a) + maj(a, b, c);
 		h = g;  g = f;  f = e;  e = d  + t1;
 		d = c;  c = b;  b = a;  a = t1 + t2;
-	}
-	size_t i16 = 0;
-	FOR(i, 1, 5) {
-		i16 += 16;
-		FOR (j, 0, 16) {
-			ctx->input[j] += lit_sigma1(ctx->input[(j- 2) & 15]);
-			ctx->input[j] += lit_sigma0(ctx->input[(j-15) & 15]);
-			ctx->input[j] +=            ctx->input[(j- 7) & 15];
-			u64 in = K[i16 + j] + ctx->input[j];
-			u64 t1 = big_sigma1(e) + ch (e, f, g) + h + in;
-			u64 t2 = big_sigma0(a) + maj(a, b, c);
-			h = g;  g = f;  f = e;  e = d  + t1;
-			d = c;  c = b;  b = a;  a = t1 + t2;
-		}
 	}
 
 	ctx->hash[0] += a;    ctx->hash[1] += b;

@@ -172,7 +172,7 @@ class StorageTests(unittest.TestCase):
         for budget in (0,1,4095,4096,4112,4200,4440,4490,4500,5000,5499,5500,9000):
             LIB.host_budget(ctypes.c_long(-1));LIB.host_load(BASE,bytes([255])*SIZE,SIZE);LIB.host_budget(ctypes.c_long(budget));LIB.storage_load();LIB.host_reboot()
             if not LIB.host_storage_ok():ctypes.c_uint.in_dll(LIB,'boot_status').value=6;LIB.update_enter();t.decoded(t.ctap(7))
-            self.assertTrue(LIB.host_storage_ok());self.assertEqual(LIB.credential_count(),0);self.assertEqual(LIB.storage_live_bytes(),460);self.assertEqual(reg(resident=False)[0],0)
+            self.assertTrue(LIB.host_storage_ok());self.assertEqual(LIB.credential_count(),0);self.assertEqual(LIB.storage_live_bytes(),492);self.assertEqual(reg(resident=False)[0],0)
     def test_hot_configuration_writes_rotate_cold_sectors(self):
         for i in range(50):self.assertEqual(reg(str(i).encode(),rich=True)[0],0)
         initial=[LIB.host_erase_count(i) for i in range(23,28)]

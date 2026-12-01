@@ -18,30 +18,30 @@
 #define MAX_MSG 1024
 #endif
 #ifndef APP_BASE
-#define APP_BASE 0x8000u
+#define APP_BASE 0x9000u
 #endif
 #ifndef FIDO_BASE
-#define FIDO_BASE 0x8000u
+#define FIDO_BASE 0x9000u
 #endif
 #ifndef APP_SIZE
-#define APP_SIZE 0xf000u
+#define APP_SIZE 0xe000u
 #endif
 #ifndef FIDO_SIZE
-#define FIDO_SIZE 0xf000u
+#define FIDO_SIZE 0xe000u
 #endif
 #define STORE_BASE 0x17000u
 #define STORE_END 0x1e000u
 #define STORE_SECTORS 5u
 #define SCRATCH 0x7000u
 #ifndef MANIFEST_A
-#define MANIFEST_A 0x6000u
+#define MANIFEST_A 0x7000u
 #endif
 #ifndef MANIFEST_B
-#define MANIFEST_B 0x7000u
+#define MANIFEST_B 0x8000u
 #endif
 #define STORE_SIZE 4096u
-typedef struct { uint8_t id[CREDENTIAL_ID_SIZE], rp[32], private_key[32], user[64], secret[64], rp_id[253], rp_name[64], user_name[64], display_name[64], blob[32], large_key[32]; uint8_t user_len, resident, used, has_hmac, protection, blob_len, rp_len, name_len, display_len, has_large, rp_name_len,algorithm; uint32_t created; } Credential;
-typedef struct { uint8_t serial[8], fido_pin[16], fido_pin_set, fido_retries, always_uv, min_pin, pin_len, force_change; uint8_t min_rps[8][32], min_rp_count; uint32_t sign_counter; uint8_t master_key[32],persistent_tokens[2][32]; uint8_t large_blob[4096]; uint32_t large_len; } KeyState;
+typedef struct { uint8_t id[CREDENTIAL_ID_SIZE], rp[32], private_key[32], user[64], secret[64], rp_id[253], rp_name[64], user_name[64], display_name[64], blob[32], large_key[32]; uint8_t user_len, resident, used, has_hmac, protection, blob_len, rp_len, name_len, display_len, has_large, rp_name_len,algorithm,has_payment; uint32_t created; } Credential;
+typedef struct { uint8_t serial[8], fido_pin[16], fido_pin_set, fido_retries, always_uv, min_pin, pin_len, force_change; uint8_t min_rps[8][32], min_rp_count; uint32_t sign_counter; uint8_t master_key[32],persistent_tokens[2][32],device_id[16],store_state[16]; uint8_t pin_complexity,metadata_protocol; uint8_t large_blob[4096]; uint32_t large_len; } KeyState;
 extern KeyState state;
 extern uint8_t io[MAX_MSG+80];
 extern int storage_ok, crypto_fault, usb_configured, recovery_mode, application_ready;
@@ -70,6 +70,13 @@ int p256_sign(const uint8_t d[32], const uint8_t digest[32], uint8_t signature[6
 int p256_verify(const uint8_t q[64], const uint8_t digest[32], const uint8_t signature[64]);
 int p256_ecdh(const uint8_t d[32], const uint8_t q[64], uint8_t secret[32]);
 int p256_valid(const uint8_t d[32]);
+int p256_point_canonical(const uint8_t q[64]);
+int hardware_aes128(const uint8_t key[16],const uint8_t in[16],uint8_t out[16]);
+unsigned hardware_health(uint8_t *out);
+RAM void stack_clear_unused(void);
+int hardware_harden(void);
+int hardware_secure_state(void);
+RAM int hardware_crypto_clear(void);
 unsigned signature_der(const uint8_t raw[64], uint8_t out[72]);
 int storage_load(void);
 int storage_commit(void);
@@ -111,6 +118,7 @@ void cb_bool(Writer *w, int n);
 unsigned tlv_put(uint8_t *p, unsigned tag, const void *v, unsigned n);
 int tlv_find(const uint8_t *p, unsigned n, unsigned tag, const uint8_t **v, unsigned *len);
 
+int aes_cbc_key(int enc,const uint8_t *key,unsigned bits,const uint8_t initial_iv[16],const void *in,unsigned n,void *out);
 int aes_cbc_iv(int enc,const uint8_t key[32],const uint8_t iv[16],const void *in,unsigned n,void *out);
 RAM void boot_handoff(unsigned address,unsigned size);
 int root_manifest(unsigned *version,uint8_t digest[32],unsigned *address);
@@ -129,6 +137,7 @@ int credential_create(Credential *c,uint8_t public_key[64]);
 int credential_open(const uint8_t *id,unsigned n,const uint8_t rp[32],Credential *c);
 void credential_secrets(Credential *c);
 unsigned storage_free_bytes(void);
+int storage_credential_state(uint8_t out[16]);
 unsigned storage_live_bytes(void);
 
 extern int storage_full;

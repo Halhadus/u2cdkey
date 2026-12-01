@@ -22,7 +22,7 @@ def fixture(key,image=None,agent=None,version=10):
 
 def authority(lib,key):v.init(lib);lib.host_owner(key.public_key().public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)[1:])
 def launch(lib,manifest,agent):
-    packet=b'FUL5'+struct.pack('<I',len(manifest))+manifest;lib.host_load(0x6000,packet,len(packet));lib.host_load(0x8000,agent,len(agent))
+    packet=b'FUL5'+struct.pack('<I',len(manifest))+manifest;lib.host_load(0x7000,packet,len(packet));lib.host_load(0x9000,agent,len(agent))
 def table_start(manifest,table):
     if t.update(b'\7'+manifest)!=b'\0':raise AssertionError('Authorization rejected')
     for off in range(0,1024,256):
@@ -46,6 +46,11 @@ class FullRootTests(unittest.TestCase):
     def stage(self,m=None,agent=None):
         agent=agent or self.agent;self.assertEqual(t.update(b'\7'+(m or self.m)),b'\0')
         for off in range(0,len(agent),256):self.assertEqual(t.update(b'\10'+struct.pack('<I',off)+agent[off:off+256]),b'\0')
+    def test_maintenance_upload_flushes_partial_final_sector(self):
+        self.assertEqual(t.update(b'\7'+self.m),b'\0');before=BOOT.host_program_count();offset=0
+        while offset<len(self.agent):
+            size=min(253,len(self.agent)-offset);self.assertEqual(t.update(b'\10'+struct.pack('<I',offset)+self.agent[offset:offset+size]),b'\0');offset+=size
+        self.assertEqual(BOOT.host_program_count()-before,(len(self.agent)+4095)//4096);self.assertEqual(v.flash(BOOT,0x9000,len(self.agent)),self.agent);self.assertEqual(t.update(b'\11'),b'\0')
     def test_wrong_owner_and_unsigned_never_erase(self):
         before=v.flash(BOOT,0,0x20000);self.assertEqual(t.update(b'\7bad'),b'\x27');self.assertEqual(t.update(b'\7'+fixture(ec.generate_private_key(ec.SECP256R1()))[0]),b'\x27');self.assertEqual(v.flash(BOOT,0,0x20000),before)
     def test_pending_reboot_blocks_normal_update_and_stays_recovery(self):
@@ -53,12 +58,12 @@ class FullRootTests(unittest.TestCase):
     def test_corrupt_or_bad_header_agent_cannot_execute(self):
         bad=bytearray(self.agent);bad[-1]^=1;self.stage(agent=bytes(bad));self.assertEqual(t.update(b'\11'),b'\x27');bad=bytearray(self.agent);bad[12:16]=bytes(4);m=fixture(self.key,agent=bytes(bad),version=11)[0];self.stage(m,bytes(bad));self.assertEqual(t.update(b'\11'),b'\x27')
     def test_full_scope_owner_can_cross_delegation_floor_but_not_image_version(self):
-        bundle=(BUILD/'bundle.bin').read_bytes();leaf=ec.generate_private_key(ec.SECP256R1());cert=sign.cose_sign(self.key,{1:1,2:7,3:leaf.public_key().public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)[1:],4:0x8000,5:0xf000});normal=sign.cose_sign(leaf,{1:1,2:20,3:0x8000,4:0xf000,5:sh(bundle),6:cert});self.assertEqual(t.update(b'\1'+normal),b'\0');self.assertEqual(t.update(b'\7'+self.m),b'\x27');self.assertEqual(t.update(b'\7'+fixture(self.key,version=20)[0]),b'\0')
+        bundle=(BUILD/'bundle.bin').read_bytes();leaf=ec.generate_private_key(ec.SECP256R1());cert=sign.cose_sign(self.key,{1:1,2:7,3:leaf.public_key().public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)[1:],4:0x9000,5:0xe000});normal=sign.cose_sign(leaf,{1:1,2:20,3:0x9000,4:0xe000,5:sh(bundle),6:cert,7:2,8:(int.from_bytes(bundle[12:14],"little")*16)});self.assertEqual(t.update(b'\1'+normal),b'\0');self.assertEqual(t.update(b'\7'+self.m),b'\x27');self.assertEqual(t.update(b'\7'+fixture(self.key,version=20)[0]),b'\0')
 
 class FullAgentTests(unittest.TestCase):
     def setUp(self):self.key=ec.generate_private_key(ec.SECP256R1());authority(AGENT,self.key);self.m,self.agent,self.image,self.table=fixture(self.key);launch(AGENT,self.m,self.agent)
     def test_staged_agent_and_pending_manifest_bind_authority(self):
-        erases=sum(AGENT.host_erase_count(i) for i in range(32));other=bytearray(self.image);other[-1]^=1;self.assertEqual(t.update(b'\7'+fixture(self.key,image=bytes(other))[0]),b'\x27');AGENT.host_load(0x8000,b'\0',1);self.assertEqual(t.update(b'\7'+self.m),b'\x27');self.assertEqual(sum(AGENT.host_erase_count(i) for i in range(32)),erases)
+        erases=sum(AGENT.host_erase_count(i) for i in range(32));other=bytearray(self.image);other[-1]^=1;self.assertEqual(t.update(b'\7'+fixture(self.key,image=bytes(other))[0]),b'\x27');AGENT.host_load(0x9000,b'\0',1);self.assertEqual(t.update(b'\7'+self.m),b'\x27');self.assertEqual(sum(AGENT.host_erase_count(i) for i in range(32)),erases)
     def test_unsigned_wrong_table_and_early_root_never_erase(self):
         before=v.flash(AGENT,0,0x20000);self.assertEqual(t.update(b'\7bad'),b'\x27');self.assertEqual(t.update(b'\7'+self.m),b'\0');bad=bytearray(self.table);bad[-1]^=1
         for off in range(0,1024,256):result=t.update(b'\x0a'+struct.pack('<I',off)+bytes(bad[off:off+256]))

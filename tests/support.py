@@ -48,7 +48,7 @@ def ga(credential=None,rp='example.com',token=None,extension=None):
     if extension: request[4]={'hmac-secret':extension}
     result=decoded(ctap(2,request));return result,digest
 def signed_manifest(key,image,version):
-    protected=b'\xa1\x01\x26';payload=cbor2.dumps({1:1,2:version,3:0x8000,4:len(image),5:hashlib.sha256(image).digest()},canonical=True)
+    protected=b'\xa1\x01\x26';payload=cbor2.dumps({1:1,2:version,3:0x9000,4:len(image),5:hashlib.sha256(image).digest(),7:2,8:(int.from_bytes(image[12:14],"little")*16)},canonical=True)
     r,s=utils.decode_dss_signature(key.sign(cbor2.dumps(['Signature1',protected,b'',payload],canonical=True),ec.ECDSA(hashes.SHA256())))
     return cbor2.dumps([protected,{},payload,r.to_bytes(32,'big')+s.to_bytes(32,'big')],canonical=True)
 def update(data): return raw_call('update_request',data)

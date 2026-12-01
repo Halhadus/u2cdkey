@@ -40,3 +40,7 @@ __attribute__((section(".ram_code.identity_snapshot"),noinline)) void diagnostic
     unsigned before=read_reg32(0x740),delta;for(volatile unsigned i=0;i<2048;i++) {}delta=read_reg32(0x740)-before;unsigned v[8]={0x33444952,chip,diagnostic_data_crc,diagnostic_bss_nonzero,read_reg32(0x60),read_reg32(0x64),delta,~0u};resident_write(TRACE_FLASH_BASE+0x60,(const uint8_t *)v,sizeof(v));
 }
 __attribute__((section(".ram_code.mid_snapshot"),noinline)) void diagnostic_mid_snapshot(unsigned mid) { resident_write(TRACE_FLASH_BASE+0x7c,(const uint8_t *)&mid,4); }
+
+RAM unsigned diagnostic_clock_health(uint8_t *out) {
+    unsigned before=clock_time();for(volatile unsigned i=0;i<8192;i++) {}unsigned after=clock_time();unsigned v[]={before,after,after-before,read_reg8(0x61),read_reg8(0x64),read_reg8(0x74a)};memcpy(out,v,sizeof(v));return sizeof(v);
+}

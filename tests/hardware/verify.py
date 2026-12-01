@@ -4,7 +4,7 @@ import hashlib,importlib.util,json,struct
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
 from paths import TARGET,HW_BUILD,BUILD,WORKSPACE
-NAMES=('mapping','trng','p256','edwards','modular','sha512','flashio','ic_exec','security','loader','watchdog','rpc_bridge','stages','entry_probe','trace_probe','root_loader')
+NAMES=('flash_status','stack_probe','shared_probe','hardening','mapping','trng','p256','edwards','modular','sha512','flashio','lab_restore','capabilities','ic_exec','security','loader','watchdog','rpc_bridge','stages','entry_probe','trace_probe','root_loader')
 def startup_layout(blob,symbols,sections,programs,base):
     start=symbols['_retention_data_start_'];end=symbols['_end_data_'];data=next(x for x in sections if x[1]!=8 and x[2]&2 and x[3]<=start and end<=x[3]+x[5]);prog=next(x for x in programs if x[0]==1 and x[2]<=data[3] and data[3]+data[5]<=x[2]+x[4]);lma=prog[3]+start-prog[2];ordinary=lma+symbols['_start_data_']-start;table=symbols['DATA_I'];actual=struct.unpack_from('<6I',blob,table)
     expected=(lma,start,symbols['_retention_data_end_'],ordinary,symbols['_start_data_'],end)
@@ -33,11 +33,18 @@ def verify():
             bound={'island':2048,'copy_probe':1024,'literal_probe':128}[label]
             if not 0<size<=bound or (address&~1)%4 or (address&~1)+bound>0x7000:raise ValueError('Relocation closure bounds/alignment '+name+': '+label)
         results[name]={'size':len(image),'sha256':meta['sha256'],'all_functions_in_sram_arena':True,'absolute_resident_imports':False}
-    results.update(verify_runtimes());return results
+    for name in ('power_sleep','power_reset','power_status'):
+        folder=HW_BUILD/name;meta=json.loads((folder/'manifest.json').read_text());image=(folder/'plugin.bin').read_bytes();reconstructed,_=lab.elf_image(folder/'plugin.elf',plugin=True)
+        if image!=reconstructed or meta.get('source_tree_sha256')!=plugin_source_digest(name) or hashlib.sha256(image).hexdigest()!=meta['sha256'] or meta.get('firmware_sha256')!='cd33479dab17d9f137fbc2edf402cc3df417e33a34cac2d99867162edf250c0b':raise ValueError('Lab power probe binding mismatch: '+name)
+        results[name]={'size':len(image),'absolute_resident_imports':True,'canonical_lab_bound':True}
+    from build_runtime import source_digest
+    folder=HW_BUILD/'shared-services';meta=json.loads((folder/'manifest.json').read_text());blob=(folder/'image.bin').read_bytes()
+    if meta.get('source_tree_sha256')!=source_digest() or meta.get('mutable_static_bytes')!=12 or len(blob)!=0x4fd0 or hashlib.sha256(blob).hexdigest()!=meta['sha256']:raise ValueError('Shared service source/image mismatch')
+    results['shared-services']=meta;results.update(verify_runtimes());return results
 def verify_runtimes():
     from build_runtime import source_digest
     expected_source=source_digest();results={}
-    for name in ('resident-hid','root-probe','probe-app','minimal-runtime','fixed-xip-runtime','p256-runtime','ed25519-runtime','symmetric-runtime','sha-runtime','p256-rpc','ed25519-rpc','symmetric-rpc','sha-rpc'):
+    for name in ('resident-hid','root-probe','probe-app','minimal-runtime','fixed-xip-runtime','p256-runtime','ed25519-runtime','symmetric-runtime','sha-runtime','p256-rpc','symmetric-rpc','sha-rpc'):
         folder=HW_BUILD/name;meta=json.loads((folder/'manifest.json').read_text());blob=(folder/'image.bin').read_bytes();raw=(folder/'firmware.elf').read_bytes();e=struct.unpack_from('<16sHHIIIIIHHHHHH',raw);sections=[struct.unpack_from('<10I',raw,e[6]+i*e[11]) for i in range(e[12])];programs=[struct.unpack_from('<8I',raw,e[5]+i*e[9]) for i in range(e[10])];names=sections[e[13]];names=raw[names[4]:names[4]+names[5]]
         symbols={};symbol_sizes={}
         for sec in sections:
@@ -66,7 +73,7 @@ def verify_runtimes():
         for sec in sections:
             if not sec[2]&2 or not sec[5]:continue
             label=names[sec[0]:].split(b'\0',1)[0].decode();address=sec[3];end=address+sec[5]
-            if label not in (('.text','.data','.bss') if rpc else ('.vectors','.ram_code','.text','.rodata','.handoff','.data','.bss') if fixed else ('.vectors','.ram_code','.data','.bss')):raise ValueError('Unexpected allocated section '+label)
+            if label not in (('.text','.data','.bss') if rpc else ('.vectors','.ram_code','.text','.rodata','.handoff','.shared_state','.data','.bss') if fixed else ('.vectors','.ram_code','.data','.bss')):raise ValueError('Unexpected allocated section '+label)
             if sec[2]&4 and not (label=='.handoff' and address==0x7c00 and end<=0x7e00 or (base<=address<end<=base+meta.get('limit',0x8000) if rpc or fixed and label=='.text' else end<=meta['prefix'])):raise ValueError('Code outside expected execution space')
             if label in ('.data','.bss') and not (0x846200 if rpc else 0x840000+meta['prefix']+0x900)<=address<end<=meta['bss_end']<=(0x846a00 if name=='resident-hid' else 0x846600 if rpc else 0x847000):raise ValueError('Data/cache/stack overlap')
             if sec[1]!=8:

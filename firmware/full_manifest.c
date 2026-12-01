@@ -4,7 +4,7 @@ int full_equal(const FullManifest *a,const FullManifest *b) { return a->version=
 int full_manifest(const uint8_t *p,unsigned n,FullManifest *out) {
     const uint8_t *body,*sig;unsigned size;Cbor v;FullManifest m;if(!owner_key_enabled() || !cose_parts(p,n,&body,&size,&sig) || !cose_verify(body,size,sig,owner_public_key)) return 0;
     if(!cbor_find(body,size,1,&v) || v.type || (v.size!=2 && v.size!=3)) return 0;m.preserve=v.size==3;
-    if(m.preserve && (!cbor_find(body,size,9,&v) || v.type || v.size!=STORE_BASE || !cbor_find(body,size,10,&v) || v.type || v.size!=STORE_END-STORE_BASE || !cbor_find(body,size,11,&v) || v.type || v.size!=6)) return 0;
+    if(m.preserve && (!cbor_find(body,size,9,&v) || v.type || v.size!=STORE_BASE || !cbor_find(body,size,10,&v) || v.type || v.size!=STORE_END-STORE_BASE || !cbor_find(body,size,11,&v) || v.type || v.size!=7)) return 0;
     if(!cbor_find(body,size,2,&v) || v.type || !v.size) return 0;m.version=v.size;
     if(!cbor_find(body,size,3,&v) || v.type || v.size || !cbor_find(body,size,4,&v) || v.type || v.size!=0x20000 || !cbor_find(body,size,7,&v) || v.type || v.size<32 || v.size>0x7000) return 0;m.agent_size=v.size;
     if(!cbor_find(body,size,5,&v) || v.type!=2 || v.size!=32) return 0;memcpy(m.image,v.data,32);

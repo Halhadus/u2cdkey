@@ -1,12 +1,20 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Actual installed-device CTAP tests. --exercise creates only non-discoverable test credentials."""
+from build import release_version
 import argparse,datetime,getpass,hashlib,json,os,time
 from pathlib import Path
 from fido2.ctap import CtapDevice
 from fido2.ctap2 import Ctap2,ClientPin
 from fido2.hid import CAPABILITY,CTAPHID
 from update import Hid
+def health(device):
+    import struct
+    raw=device.hid.update(b'\x10');names=('magic','schema','native_model','boot_status','crypto_fault','storage_ok','reset0','clock0','reset1','clock1','reset2','clock2','usb_swire','reset_status')
+    if len(raw)!=56:raise RuntimeError('Unsupported health response')
+    result=dict(zip(names,struct.unpack('<14I',raw)))
+    if result['magic']!=0x48443255 or result['schema']!=1:raise RuntimeError('Different health protocol')
+    return result
 class Transport(CtapDevice):
     def __init__(self,path=None):self.hid=Hid(path)
     @property
@@ -28,6 +36,13 @@ def exercise(d,report,full):
             data=bytes(i%251 for i in range(n))
             if d.call(CTAPHID.PING,data)!=data:raise AssertionError('PING mismatch '+str(n))
         return {'lengths':sizes}
+    def public_health():
+        result=health(d)
+        if report.get('physical_target') and result['native_model']:raise AssertionError('Model response on physical transport')
+        if result['boot_status'] or result['crypto_fault'] or not result['storage_ok']:raise AssertionError('Authenticator health fault')
+        if not result['native_model'] and (result['reset0']&0xb7!=0xb7 or result['clock0']&0xb7 or result['reset1']&0x97!=0x94 or result['clock1']&0x97!=3 or result['reset2']&15!=15 or result['clock2']&15 or result['usb_swire']&0x80):raise AssertionError('Idle peripheral gates differ from policy')
+        return result
+    check('read_only_health',public_health)
     check('ctaphid_framing',ping)
     def capabilities():
         from build import ctap_firmware_version
@@ -64,7 +79,7 @@ def exercise(d,report,full):
     return report
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--device');p.add_argument('--output',type=Path,required=True);p.add_argument('--exercise',action='store_true');a=p.parse_args();report={'version':'1.0.0','timestamp_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'checks':{},'physical_target':True,'production_boot_verified':False,'ctap_certification':False};d=None
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--device');p.add_argument('--output',type=Path,required=True);p.add_argument('--exercise',action='store_true');a=p.parse_args();report={'version':release_version(),'timestamp_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'checks':{},'physical_target':True,'production_boot_verified':False,'ctap_certification':False};d=None
     try:d=connect(a.device);exercise(d,report,a.exercise);report['production_boot_verified']=True
     except Exception as error:report['fatal']={'type':type(error).__name__,'error':str(error)}
     finally:

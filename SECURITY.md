@@ -10,12 +10,18 @@ A CTAP PIN provides user verification. PIN retries, token permissions, RP bindin
 
 ## Firmware updates
 
-The bootloader verifies an application's owner signature before booting it. Application updates check the signature, image digest, address range and version before erasing the application. Delegated keys are limited to application updates.
+The bootloader verifies an application's owner signature before booting it. Application updates check the signature, image digest, address range, version and shared-runtime compatibility before erasing the application. Delegated keys are limited to application updates.
 
 The owner key can authorize a full-Flash image, including a new bootloader, trust key or partition layout. This also permits an intentional reset of update policy. Root replacement uses an SRAM maintenance program and commits the boot header last; a power failure during replacement can still leave the receiver without USB recovery.
 
 ## Physical access
 
 This receiver uses an MCU and external Flash, with no secure element or supported immutable secure-boot chain. Runtime SWire disabling and Flash block protection limit normal access but do not prevent extraction by an attacker with physical access. Full Flash backups contain authenticator secrets.
+
+P-256 and Edwards point operations use the SDK PKE driver. Firmware validates public inputs, checks generated signatures, clears accelerator operands and restores the interface controls after operations.
+
+AES-256 remains software. AES-128 metadata encryption is cross-checked against software, uses a bounded hardware operation and clears its key registers afterward. This is not transparent Flash encryption. The wrapping master and credential metadata are stored in external Flash; there is no protected hardware key. Encrypted GetInfo fields protect client metadata exchange, not physical Flash readout.
+
+Returned-stack space is cleared after requests and secret ECC operations. Active contexts are cleared by their owners. The shared-service ABI uses caller-owned curve descriptors, operands and hash contexts; incompatible application manifests are rejected before erase.
 
 U2CDKey is experimental and is not FIDO- or FIPS-certified. Cryptographic dependencies and local changes are listed in [SOURCES.md](SOURCES.md).

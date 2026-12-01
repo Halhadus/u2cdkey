@@ -26,9 +26,20 @@ class NativeDevice(CtapDevice):
 class DeviceToolsTests(unittest.TestCase):
     def setUp(self):support.LIB.host_init()
     def test_real_test_workflow_without_pin_preserves_resident_storage(self):
-        report={'checks':{}};exercise(NativeDevice(),report,True);json.dumps(report);self.assertEqual(len(report['checks']),5);self.assertEqual(support.LIB.credential_count(),0);self.assertTrue(report['checks']['make_assert_Ed25519']['result']['independent_signature_verified'])
+        report={'checks':{}};exercise(NativeDevice(),report,True);json.dumps(report);self.assertEqual(len(report['checks']),6);self.assertEqual(support.LIB.credential_count(),0);self.assertTrue(report['checks']['make_assert_Ed25519']['result']['independent_signature_verified'])
     def test_real_test_workflow_obeys_existing_pin_and_uv(self):
         support.set_pin();report={'checks':{}}
         with patch('getpass.getpass',return_value='123456'):exercise(NativeDevice(),report,True)
         self.assertTrue(report['checks']['make_assert_ES256']['result']['standard_pin_used']);self.assertEqual(support.LIB.credential_count(),0)
+    def target_health(self,**changes):
+        result={'native_model':False,'boot_status':0,'crypto_fault':0,'storage_ok':1,'reset0':0xb7,'clock0':0x48,'reset1':0x94,'clock1':0x0b,'reset2':15,'clock2':0,'usb_swire':0};result.update(changes);return result
+    def test_physical_health_policy_accepts_running_timer_domains(self):
+        report={'checks':{}}
+        with patch('device_test.health',return_value=self.target_health()):exercise(NativeDevice(),report,False)
+        self.assertTrue(report['checks']['read_only_health']['passed']);self.assertEqual(support.LIB.credential_count(),0)
+    def test_physical_health_rejects_stopped_timer_and_active_idle_domains(self):
+        for changes in ({'reset1':0x95,'clock1':0x0a},{'reset1':0x95},{'clock1':0x0a},{'reset1':0x96},{'clock1':0x1b}):
+            report={'checks':{}}
+            with patch('device_test.health',return_value=self.target_health(**changes)),self.assertRaisesRegex(AssertionError,'peripheral gates'):exercise(NativeDevice(),report,False)
+            self.assertFalse(report['checks']['read_only_health']['passed']);self.assertEqual(support.LIB.credential_count(),0)
 if __name__=='__main__':support.LIB=ctypes.CDLL(str(build()));unittest.main(verbosity=2)

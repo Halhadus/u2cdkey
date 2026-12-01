@@ -8,9 +8,21 @@
 - Telink TC32 Linux toolchain: compiler/linker dependency downloaded by setup; subject to the vendor distribution terms.
 - Python cryptography/cbor2/pyusb: host dependencies declared in requirements.txt; not vendored. OpenSSL provides P-256 operations in native tests.
 
-- [Monocypher](https://github.com/LoupVaillant/Monocypher), 4.0.2 commit `0d85f98c9d9b0227e42cf795cb527dff372b40a4`: unmodified core/optional Ed25519 source and headers; BSD-2-Clause option under the offered dual license (third_party/monocypher/LICENSE.md). Target compiles the core scalarbase symbol under an unused alternate name, linking a project SDK-backed replacement for the optional module; linker GC discards the software point implementation. Native tests retain the upstream software point backend. SHA-512, scalar reduction and mul-add remain upstream algorithms. No caller-supplied expanded key is accepted.
+- [Monocypher](https://github.com/LoupVaillant/Monocypher), 4.0.2 commit `0d85f98c9d9b0227e42cf795cb527dff372b40a4`: core/optional Ed25519 source and headers; BSD-2-Clause option under the offered dual license (third_party/monocypher/LICENSE.md). Target compiles the core scalarbase symbol under an unused alternate name, linking the SDK Edwards PKE adapter on target; linker GC discards unused Monocypher point code. Native tests retain the upstream Monocypher software point backend. SHA-512, scalar reduction and mul-add remain upstream algorithms. No caller-supplied expanded key is accepted.
 
 ## Constant-time AES backend
 BearSSL official git https://www.bearssl.org/git/BearSSL revision 7bea48e5e850ab4cafbe68d3765cdaba13a86d6f: unmodified aes_ct/aes_ct_enc/aes_ct_dec/aes_ct_cbcenc/aes_ct_cbcdec and headers (MIT). Mbed TLS ALT adapter firmware/aes_alt.c; upstream crypto remains upstream. TC32 helper fix firmware/compiler_runtime.c, pinned SDK wrong __muldi3 renamed at compilation; SDK source unchanged.
 
 The vendored Lab subset contains bridge firmware, the build helper, host transport and Flash-control examples. Its build helper writes generated files to the selected workspace.
+
+## Size adaptations
+
+`tools/sdk_pm.py` separates functions from the pinned SDK `pm.o` RAM section so the linker can discard unused routines. It preserves function instruction bytes, symbol bindings and relocation records, and checks the original object's SHA-256. The pinned `common/div_mod.S` helpers receive separate sections so unused legacy multiply routines can be discarded without editing their instructions. The source hash is checked before assembly. The separate `pm_32k_rc.o` extraction retains the existing suspend/recovery implementation.
+
+Monocypher's `sha512_compress` uses one shared 80-round body with the original 16-word message schedule. The round functions, constants, additions and state updates are unchanged. SHA-512 streaming vectors and Ed25519 tests cover the adaptation; target diagnostics exercise the TC32 64-bit path.
+
+## Software ECC and shared services
+
+BearSSL at the revision above also supplies i15 modular/prime-curve arithmetic, ECDSA and RFC 6979 support. The local subset supports P-256 only. `inner.h` limits EC temporaries to 256 bits; other curve selectors are removed from the linked implementation. EC/ECDSA calls carry an explicit polling callback invoked at fixed scalar-byte boundaries. These are project-private API adaptations; scalar formulas and modular arithmetic remain upstream.
+
+The bootloader exports a versioned stateless PKE/HMAC/SHA-256 table. The application keeps its USB, storage and authorization state. The full-update agent retains an independent SRAM implementation. No external binary is used as the shared service implementation.

@@ -16,13 +16,13 @@ void credential_secrets(Credential *c) {
     if(c->has_large) derive("U2C-v3-large-blob",info,45,c->large_key);else wipe(c->large_key,32);wipe(info,sizeof(info));
 }
 int credential_create(Credential *c,uint8_t q[64]) {
-    c->created=0;c->id[0]='U';c->id[1]=3;c->id[2]=(c->resident?1:0)|(c->has_hmac?2:0)|(c->has_large?4:0)|(c->algorithm?8:0);c->id[3]=c->protection;
+    c->created=0;c->id[0]='U';c->id[1]=3;c->id[2]=(c->resident?1:0)|(c->has_hmac?2:0)|(c->has_large?4:0)|(c->algorithm?8:0)|(c->has_payment?16:0);c->id[3]=c->protection;
     if(!(c->algorithm?(random_bytes(c->private_key,32) && ed_public(c->private_key,q)):p256_generate(c->private_key,q)) || !random_bytes(c->id+4,12) || !envelope(1,c->rp,c->id,c->private_key,c->id+16,c->id+48)) return 0;c->used=1;credential_secrets(c);return 1;
 }
 int credential_decode(const uint8_t *id,unsigned n,const uint8_t rp[32],Credential *c) {
-    if(n!=64 || id[0]!='U' || id[1]!=3 || (id[2]&~15) || id[3]<1 || id[3]>3 || ((id[2]&4) && !(id[2]&1))) return 0;
+    if(n!=64 || id[0]!='U' || id[1]!=3 || (id[2]&~31) || id[3]<1 || id[3]>3 || ((id[2]&4) && !(id[2]&1))) return 0;
     uint8_t d[32],tag[16];memcpy(tag,id+48,16);if(!envelope(0,rp,id,id+16,d,tag) || (!(id[2]&8) && !p256_valid(d))) { wipe(d,32);return 0; }
-    memcpy(c->id,id,64);memcpy(c->private_key,d,32);memcpy(c->rp,rp,32);c->algorithm=!!(id[2]&8);c->resident=id[2]&1;c->has_hmac=!!(id[2]&2);c->has_large=!!(id[2]&4);c->protection=id[3];c->used=1;credential_secrets(c);wipe(d,32);wipe(tag,16);return 1;
+    memcpy(c->id,id,64);memcpy(c->private_key,d,32);memcpy(c->rp,rp,32);c->algorithm=!!(id[2]&8);c->has_payment=!!(id[2]&16);c->resident=id[2]&1;c->has_hmac=!!(id[2]&2);c->has_large=!!(id[2]&4);c->protection=id[3];c->used=1;credential_secrets(c);wipe(d,32);wipe(tag,16);return 1;
 }
 int credential_open(const uint8_t *id,unsigned n,const uint8_t rp[32],Credential *c) {
     wipe(c,sizeof(*c));if(!credential_decode(id,n,rp,c)) return 0;

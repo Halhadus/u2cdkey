@@ -19,13 +19,13 @@ def main():
     output_root=a.application.parent;meta=json.loads((output_root/'manifest.json').read_text());owner=public.public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)[1:]
     if meta['owner_public_key']!=owner.hex() or meta['bundle_sha256']!=hashlib.sha256(bundle).hexdigest():raise ValueError('Build/key mismatch')
     root_image=(output_root/'root/image.bin').read_bytes()
-    if len(root_image)>0x6000 or hashlib.sha256(root_image).hexdigest()!=meta['images']['root']['sha256']:raise ValueError('Root image mismatch')
-    image=bytearray(b'\xff'*0x1e000);image[:len(root_image)]=root_image;image[0x6000:0x6008]=b'SIG2'+struct.pack('<I',len(signature));image[0x6008:0x6008+len(signature)]=signature;image[0x8000:0x17000]=bundle
-    print('Replace OEM root 0x00000..0x06000. Preserve calibration/unit 0x1e000..0x20000. Erase previous credentials.')
+    if len(root_image)>0x7000 or hashlib.sha256(root_image).hexdigest()!=meta['images']['root']['sha256']:raise ValueError('Root image mismatch')
+    image=bytearray(b'\xff'*0x1e000);image[:len(root_image)]=root_image;image[0x7000:0x7008]=b'SIG2'+struct.pack('<I',len(signature));image[0x7008:0x7008+len(signature)]=signature;image[0x9000:0x17000]=bundle
+    print('Replace OEM root 0x00000..0x07000. Preserve calibration/unit 0x1e000..0x20000. Erase previous credentials.')
     print('Initial installation power loss or an unverified handoff can make USB recovery unavailable.')
     print('Root SHA256',hashlib.sha256(root_image).hexdigest())
     if not a.write: print('PLAN ONLY; add --write to apply.');return
-    if not a.hardware_report:raise ValueError('--hardware-report from complete 1.0.0-preinstall diagnostic is required before root replacement')
+    if not a.hardware_report:raise ValueError('--hardware-report from complete 1.2.0-preinstall diagnostic is required before root replacement')
     probe=json.loads(a.hardware_report.read_text())
     from preinstall_gate import evaluate
     gate=evaluate(probe,meta['source_tree_sha256'],meta.get('code_tree_sha256'))
@@ -73,7 +73,7 @@ def main():
                 while pos<len(chunk):
                     count=min(len(chunk)-pos,256-((address+pos)&255));run(2,address+pos,chunk[pos:pos+count]);pos+=count
             if dev.read_flash(first,end-first)!=image[first:end]:raise RuntimeError('Flash verification failed; KEEP POWER CONNECTED')
-        program_range(0x6000,0x1e000);program_range(0,0x6000);run(2,0,image[:32])
+        program_range(0x7000,0x1e000);program_range(0,0x7000);run(2,0,image[:32])
         if dev.read_flash(0,0x1e000)!=image:raise RuntimeError('Final readback failed; KEEP POWER CONNECTED')
         print('New root/application written and read back. Unplug/replug for first boot.')
 if __name__=='__main__':main()

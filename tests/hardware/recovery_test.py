@@ -4,7 +4,7 @@ from paths import TARGET,HW_BUILD,BUILD,WORKSPACE
 import hashlib,json,signal,tempfile,unittest
 from pathlib import Path
 from unittest.mock import Mock,patch
-import baseline,recovery_guard,runtime_checks
+import baseline,recovery_guard,runtime_checks,receiver_image
 from recovery_guard import cleanup_guard,journal_progress,original_guard
 from client import Client
 class RecoveryTests(unittest.TestCase):
@@ -25,10 +25,10 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaises(RuntimeError),cleanup_guard({}):raise RuntimeError('failure')
         self.assertEqual(signal.getsignal(signal.SIGINT),before)
     def test_modified_known_workspace_is_not_new_original(self):
-        original=b'\xff'*0x20000;cal=hashlib.sha256(original[0x1e000:]).hexdigest();changed=bytearray(original);changed[0x14000]=0
-        with patch.dict(recovery_guard.ORIGINALS,{cal:hashlib.sha256(original).hexdigest()},clear=True):
-            original_guard(original)
-            with self.assertRaises(AssertionError):original_guard(changed)
+        original=b'\xff'*0x6000+(WORKSPACE/'build/lab/standalone/application.bin').read_bytes()+b'\xff'*0x10000;changed=bytearray(original);changed[0x14000]=0
+        with patch.object(receiver_image,'OEM_ROOTS',{hashlib.sha256(original[:0x6000]).hexdigest()}):
+            original_guard(original,original)
+            with self.assertRaises(recovery_guard.DiagnosticError):original_guard(changed,original)
     def test_journal_keeps_original_backup_and_private_mode(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/'pending.json';report={'backup_path':'original.bin'};journal_progress(p,report,{'dirty':True});self.assertEqual(p.stat().st_mode&0o777,0o600)

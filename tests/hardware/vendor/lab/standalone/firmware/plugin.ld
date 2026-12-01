@@ -6,6 +6,7 @@ SECTIONS {
   .rodata (0x840000 + _const_lma) : AT(_const_lma) { *(.rodata .rodata.* .srodata .srodata.*) . = ALIGN(4); }
   .data (0x840000 + _const_lma + SIZEOF(.rodata)) : AT(ADDR(.data)-0x840000) { *(.data .data.* .retention_data .retention_data.* .sdata .sdata.*) . = ALIGN(4); }
   .bss (0x840000 + _const_lma + SIZEOF(.rodata) + SIZEOF(.data)) (NOLOAD) : { *(.bss .bss.* .sbss .sbss.*) *(COMMON) . = ALIGN(4); }
+  PROVIDE(_end_bss_ = ADDR(.bss) + SIZEOF(.bss));
   /DISCARD/ : { *(.comment .note* .eh_frame* .sdk_version) }
 }
 ASSERT((entry & 0xFFFFFFFE) == 0x6000, "Plugin entry must be 0x6000")

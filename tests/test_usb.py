@@ -47,7 +47,7 @@ class UsbTests(unittest.TestCase):
             pos+=size
         self.assertEqual(pos,len(data));self.assertEqual(endpoints,[(0x81,64),(5,64)])
     def test_hid_init_ping_and_ctap(self):
-        hid_send(0xffffffff,6,b'12345678');cmd,reply=hid_receive();self.assertEqual(cmd,0x86);self.assertEqual(reply[:8],b'12345678');cid=int.from_bytes(reply[8:12],'big');self.assertEqual(reply[16],4);self.assertEqual(reply[13:16],bytes([1,0,0]))
+        hid_send(0xffffffff,6,b'12345678');cmd,reply=hid_receive();self.assertEqual(cmd,0x86);self.assertEqual(reply[:8],b'12345678');cid=int.from_bytes(reply[8:12],'big');self.assertEqual(reply[16],4);self.assertEqual(reply[13:16],bytes(map(int,__import__('build').release_version().split('.'))))
         payload=bytes(range(256))*3;hid_send(cid,1,payload);self.assertEqual(hid_receive(),(0x81,payload));hid_send(cid,1,b'');self.assertEqual(hid_receive(),(0x81,b''));hid_send(cid,0x10,b'\x04');cmd,info=hid_receive();self.assertEqual(cmd,0x90);self.assertEqual(helpers.decoded(info)[1],['U2F_V2','FIDO_2_0','FIDO_2_1'])
     def test_hid_invalid_sequence_and_timeout(self):
         hid_send(0xffffffff,6,b'abcdefgh');_,r=hid_receive();cid=int.from_bytes(r[8:12],'big')
@@ -76,7 +76,7 @@ class UsbTests(unittest.TestCase):
         hid_send(ids[0],0x10,b'\x02'+cbor2.dumps({1:'example.com',2:bytes(32)},canonical=True));_,r=hid_receive();self.assertEqual(helpers.decoded(r)[5],2);hid_send(ids[1],0x10,b'\x08');self.assertEqual(hid_receive(),(0x90,b'\x30'))
     def test_storage_failure_allows_only_info_and_standard_reset(self):
         LIB.host_load(0x17000,bytes(0x7000),0x7000);LIB.host_reboot();self.assertFalse(LIB.host_storage_ok());ctypes.c_uint.in_dll(LIB,'boot_status').value=6;LIB.update_enter();LIB.sim_init();setup(bytes.fromhex('0009010000000000'))
-        hid_send(0xffffffff,6,b'fault123');_,v=hid_receive();cid=int.from_bytes(v[8:12],'big');self.assertEqual(v[16],12);hid_send(cid,0x10,b'\x04');_,v=hid_receive();self.assertEqual(helpers.decoded(v)[13],4)
+        hid_send(0xffffffff,6,b'fault123');_,v=hid_receive();cid=int.from_bytes(v[8:12],'big');self.assertEqual(v[16],12);hid_send(cid,0x10,b'\x04');_,v=hid_receive();info=helpers.decoded(v);self.assertEqual(info[13],4);self.assertNotIn(25,info);self.assertNotIn(30,info)
         hid_send(cid,0x10,b'\x0b');self.assertEqual(hid_receive(),(0xbf,b'\x01'));hid_send(cid,0x10,b'\x07');self.assertEqual(hid_receive(),(0x90,b'\0'));self.assertTrue(LIB.host_storage_ok());self.assertEqual(ctypes.c_uint.in_dll(LIB,'boot_status').value,0);self.assertEqual(ctypes.c_int.in_dll(LIB,'recovery_mode').value,0)
 if __name__=='__main__':
     LIB=ctypes.CDLL(str(build(usb=True)));helpers.LIB=LIB;unittest.main(verbosity=2)

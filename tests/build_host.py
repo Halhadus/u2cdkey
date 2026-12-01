@@ -12,7 +12,7 @@ def build(sanitize=False,usb=False,root=False,maintenance=False,workspace_root=F
     flags=['-std=c99','-DBR_LE_UNALIGNED=0','-DBR_BE_UNALIGNED=0','-g','-O1','-Wall','-Wextra','-Wno-deprecated-declarations','-Wno-misleading-indentation','-Wno-unused-function','-Wno-unused-variable','-DHOST_TEST','-DCOMPILER_RUNTIME_TEST','-DMBEDTLS_CONFIG_FILE="mbed_config.h"','-I'+str(fw),'-I'+str(out),'-I'+str(ROOT/'third_party/mbedtls/include'),'-I'+str(ROOT/'third_party/tinycrypt/include'),'-I'+str(ROOT/'third_party/monocypher'),'-I'+str(ROOT/'third_party/bearssl'),'-I'+str(ROOT/'third_party/bearssl/inc')]
     if sanitize: flags+=['-fsanitize=address,undefined','-fno-omit-frame-pointer']
     else: flags+=['-fPIC','-shared','-fsanitize=undefined']
-    flags+=['-Wl,--wrap=hash256']
+    flags+=['-Wl,--wrap=hash256','-Wl,--wrap=crypto_ed25519_sign']
     sources=[fw/(x+'.c') for x in (('codec','crypto','storage','credentials','ccm_cipher','root_update','verified_boot','full_root','full_manifest') if root else ('codec','crypto','storage','credentials','ccm_cipher','ctap','u2f','app_update'))]
     if maintenance:sources=[fw/(x+'.c') for x in ('codec','crypto','storage','credentials','ccm_cipher','maintenance','full_manifest')]
     if maintenance:flags+=['-DROOT_TEST','-DMAINTENANCE_TEST','-DFULL_FLASH_AGENT']
@@ -20,7 +20,7 @@ def build(sanitize=False,usb=False,root=False,maintenance=False,workspace_root=F
     if workspace_root:flags+=['-DAPP_BASE=0x1d000u','-DAPP_SIZE=0x1000u','-DMANIFEST_A=0x1b000u','-DMANIFEST_B=0x1c000u']
     if usb: flags+=['-DHOST_USB_TEST','-I'+str(ROOT/'tests')];sources+=[fw/'usb.c',ROOT/'tests/usb_sim.c']
     sources+=[fw/'ed25519.c',fw/'sha256_bridge.c',ROOT/'third_party/monocypher/monocypher.c',ROOT/'third_party/monocypher/monocypher-ed25519.c',ROOT/'tests/host.c'];sources+=[ROOT/'third_party/mbedtls/library'/(x+'.c') for x in ('sha256','aes','ccm','constant_time')]
-    sources+=[fw/'aes_alt.c',fw/'compiler_runtime.c']+[ROOT/'third_party/bearssl'/(x+'.c') for x in ('aes_ct','aes_ct_enc','aes_ct_dec','aes_ct_cbcenc','aes_ct_cbcdec')];sources+=[ROOT/'third_party/tinycrypt/source'/(x+'.c') for x in ('hmac','hmac_prng','utils')]
+    sources+=[fw/'aes_alt.c',fw/'compiler_runtime.c',fw/'hardware.c']+[ROOT/'third_party/bearssl'/(x+'.c') for x in ('aes_ct','aes_ct_enc','aes_ct_dec','aes_ct_cbcenc','aes_ct_cbcdec')];sources+=[ROOT/'third_party/tinycrypt/source'/(x+'.c') for x in ('hmac','hmac_prng','utils')]
     target=out/('fuzz' if sanitize else 'libmaintenance.so' if maintenance else 'libroot_workspace.so' if workspace_root else 'libroot.so' if root else 'libusbkey.so' if usb else 'libkey.so')
     if sanitize: sources+=[ROOT/'tests/fuzz.c']
     objects=[];cache=out/'cache';cache.mkdir(exist_ok=True)

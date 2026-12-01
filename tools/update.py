@@ -118,7 +118,7 @@ def main():
         if len(info)!=27 or not info[1]:raise RuntimeError('Owner-verified root recovery required')
         base,size,active,position,complete,bootable=struct.unpack_from('<6I',info,3);print('Root recovery','base',hex(base),'size',size,'active',active,'offset',position,'bootable',bootable)
         if image is None:return
-        if base!=0x8000 or size!=len(image):raise ValueError('Device layout mismatch')
+        if base!=0x9000 or size!=len(image):raise ValueError('Device layout mismatch')
         dev.update(b'\x01'+signature)
         for offset in range(0,len(image),256):
             dev.update(b'\x02'+struct.pack('<I',offset)+image[offset:offset+256])

@@ -12,9 +12,10 @@ def parser():
     q=s.add_parser('backup');q.add_argument('action',choices=['import','capture']);q.add_argument('--file',type=Path);q.add_argument('--port')
     q=s.add_parser('build');q.add_argument('--owner-public',type=Path)
     q=s.add_parser('prepare');q.add_argument('--port');q.add_argument('--device');q.add_argument('--write',action='store_true')
-    q=s.add_parser('test');q.add_argument('action',choices=['offline','preinstall','device','root','functional']);q.add_argument('--rebuild',action='store_true');q.add_argument('--output',type=Path);q.add_argument('--port');q.add_argument('--device');q.add_argument('--restore-workspace',type=Path);q.add_argument('--exercise',action='store_true');q.add_argument('--owner-public',type=Path);q.add_argument('--capacity',type=int,choices=range(2,65),default=64);q.add_argument('--cleanup',action='store_true')
-    q=s.add_parser('device');q.add_argument('action',choices=['info']);q.add_argument('--port');q.add_argument('--device')
-    q=s.add_parser('pin');q.add_argument('action',choices=['set','change','retries']);q.add_argument('--device')
+    q=s.add_parser('lab');q.add_argument('action',choices=['restore']);q.add_argument('--backup',type=Path);q.add_argument('--port');q.add_argument('--write',action='store_true');q.add_argument('--output',type=Path)
+    q=s.add_parser('test');q.add_argument('action',choices=['offline','preinstall','device','root','functional','policy']);q.add_argument('--rebuild',action='store_true');q.add_argument('--output',type=Path);q.add_argument('--port');q.add_argument('--device');q.add_argument('--restore-workspace',type=Path);q.add_argument('--allow-power-cycle',action='store_true');q.add_argument('--exercise',action='store_true');q.add_argument('--owner-public',type=Path);q.add_argument('--capacity',type=int,choices=range(2,65),default=64);q.add_argument('--cleanup',action='store_true');q.add_argument('--allow-reset',action='store_true')
+    q=s.add_parser('device');q.add_argument('action',choices=['info','health']);q.add_argument('--port');q.add_argument('--device')
+    q=s.add_parser('pin');q.add_argument('action',choices=['set','change','retries','policy']);q.add_argument('--device');q.add_argument('--min-length',type=int,choices=range(4,64));q.add_argument('--rp-id',action='append');q.add_argument('--complexity',action='store_true');q.add_argument('--force-change',action='store_true');q.add_argument('--write',action='store_true')
     q=s.add_parser('sign');q.add_argument('--owner-private',type=Path);q.add_argument('--image',type=Path);q.add_argument('--version',type=lambda x:int(x,0),required=True);q.add_argument('--output',type=Path)
     q=s.add_parser('install');q.add_argument('--backup',type=Path);q.add_argument('--signature',type=Path,required=True);q.add_argument('--owner-public',type=Path);q.add_argument('--hardware-report',type=Path);q.add_argument('--port');q.add_argument('--device');q.add_argument('--write',action='store_true');q.add_argument('--accept-first-install-risk',action='store_true')
     q=s.add_parser('update');q.add_argument('action',choices=['info','recovery','app','full']);q.add_argument('--signature',type=Path);q.add_argument('--image',type=Path);q.add_argument('--package',type=Path);q.add_argument('--owner-public',type=Path);q.add_argument('--device');q.add_argument('--wait-recovery',action='store_true');q.add_argument('--write',action='store_true');q.add_argument('--accept-root-rewrite-power-loss-risk',action='store_true');q.add_argument('--agent-already-running',action='store_true')
@@ -63,6 +64,10 @@ def main(argv=None):
         dest=w.private_path(a.file or WORKSPACE/'backups/device'/('before-install-'+str(time.time_ns())+'.bin'));private_write(dest,data);w.write_json(Path(str(dest)+'.json'),{'target':'dongle','size':len(data),'sha256':sha(data),'identity':info});print(dest);return
     if a.cmd=='build':
         w.run(ROOT/'tools/build.py','--owner-public-key',owner_public());w.run(ROOT/'tools/verify_build.py');w.run(ROOT/'tools/code_budget.py');return
+    if a.cmd=='lab':
+        from provision import inspect_device
+        if inspect_device(a.port)['mode']!='lab-candidate':raise RuntimeError('Lab restore requires the verified Lab interface; installed/foreign firmware is not writable through this command')
+        reference=w.configured('original_backup',a.backup);w.hardware_assets(False);w.run(ROOT/'tests/hardware/lab_restore.py','--reference',reference,'--output',report_path('lab-restore.json'),'--backup-dir',WORKSPACE/'backups/device',*(['--port',a.port] if a.port else []),*flags('write'));return
     if a.cmd=='prepare':
         from provision import prepare
         prepare(a.write,a.port,a.device);return
@@ -72,18 +77,26 @@ def main(argv=None):
             w.run(ROOT/'tests/run.py');w.hardware_assets(a.rebuild);w.run(ROOT/'tests/hardware/validate.py');main=json.loads((BUILD/'validation.json').read_text());hardware=json.loads((HW_BUILD/'validation.json').read_text());w.write_json(out,{'complete':True,'all_passed':main['all_passed'] and hardware['host_workflow_model_passed'],'source_tree_sha256':main['source_tree_sha256'],'main':main,'hardware_models':hardware});print(out);return
         if a.action=='root':w.run(ROOT/'tools/root_device_test.py','--public',owner_public(),'--output',report_path('root-security.json'),*transport());return
         if a.action=='device':w.run(ROOT/'tools/device_test.py','--output',report_path('device.json'),*transport(),*flags('exercise'));return
+        if a.action=='policy':w.run(ROOT/'tools/policy_test.py','--output',report_path('policy.json'),*transport(),*flags('allow_reset'));return
         if a.action=='functional':w.run(ROOT/'tools/functional_test.py','--output',report_path('functional.json'),'--capacity',a.capacity,*transport(),*flags('cleanup'));return
         from provision import inspect_device,verified_lab
         if inspect_device(a.port,a.device)['mode']!='lab-candidate':raise RuntimeError('Preinstall tests require a verified Lab bridge; run device info and prepare first')
-        verified_lab(a.port);w.hardware_assets(a.rebuild);os.environ['U2C_BACKUP_DIR']=str(WORKSPACE/'backups/device');args=['--output',report_path('preinstall.json')]
+        verified_lab(a.port);w.hardware_assets(a.rebuild);os.environ['U2C_BACKUP_DIR']=str(WORKSPACE/'backups/device');args=['--output',report_path('preinstall.json'),'--reference-backup',w.configured('original_backup')]
         if a.port:args+=['--port',a.port]
         if a.device:args+=['--device',a.device]
         if a.restore_workspace:args+=['--restore-workspace',w.path(a.restore_workspace)]
+        if a.allow_power_cycle:args+=['--allow-power-cycle']
         w.run(ROOT/'tests/hardware/run.py',*args);return
     if a.cmd=='device':
         from provision import inspect_device,read_oem
         result=inspect_device(a.port,a.device)
-        if result['mode']=='oem-candidate':read_oem();result['mode']='oem'
+        if a.action=='health':
+            if result['mode'] not in ('key-root','key-app'):raise RuntimeError('Health is available on installed U2CDKey; use test preinstall for Lab diagnostics')
+            from device_test import connect,health
+            d=connect(a.device)
+            try:result=health(d)
+            finally:d.close()
+        elif result['mode']=='oem-candidate':read_oem();result['mode']='oem'
         print(json.dumps(result,indent=2));return
     if a.cmd=='pin':
         import getpass
@@ -93,6 +106,12 @@ def main(argv=None):
         try:
             pin=ClientPin(Ctap2(d))
             if a.action=='retries':print(pin.get_pin_retries());return
+            if a.action=='policy':
+                from fido2.ctap2 import Config,PinProtocolV2
+                info=pin.ctap.get_info();result={'minimum_pin_length':info.min_pin_length,'force_pin_change':info.force_pin_change,'complexity_enabled':info.pin_complexity_policy,'policy_url':info.pin_complexity_policy_url.decode() if info.pin_complexity_policy_url else None};print(json.dumps(result,indent=2))
+                if a.min_length is None and a.rp_id is None and not a.complexity and not a.force_change:return
+                if not a.write:print('PLAN ONLY; add --write to apply the standard CTAP PIN policy');return
+                protocol=PinProtocolV2();token=ClientPin(pin.ctap,protocol).get_pin_token(getpass.getpass('Current CTAP PIN: '),ClientPin.PERMISSION.AUTHENTICATOR_CFG) if info.options.get('clientPin') else None;Config(pin.ctap,protocol if token else None,token).set_min_pin_length(a.min_length,a.rp_id,a.force_change,a.complexity);print('CTAP PIN policy updated');return
             old=getpass.getpass('Current CTAP PIN: ') if a.action=='change' else None;new=getpass.getpass('New CTAP PIN: ')
             if new!=getpass.getpass('Repeat CTAP PIN: '):raise ValueError('PIN entries differ')
             if old is None:pin.set_pin(new)

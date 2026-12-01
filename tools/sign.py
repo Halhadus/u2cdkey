@@ -18,12 +18,13 @@ def cose_verify(data,key):
     return payload
 def delegation(data,root):
     cert=cose_verify(data,root)
-    if cert.get(1)!=1 or not 0<cert.get(2,0)<=0xffffffff or cert.get(4)!=0x8000 or cert.get(5)!=0xf000 or len(cert.get(3,b''))!=64:raise ValueError('Invalid delegation')
+    if cert.get(1)!=1 or not 0<cert.get(2,0)<=0xffffffff or cert.get(4)!=0x9000 or cert.get(5)!=0xe000 or len(cert.get(3,b''))!=64:raise ValueError('Invalid delegation')
     return ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(),b'\x04'+cert[3])
 def verify(data,image,public):
     if len(data)>512:raise ValueError('Application authorization exceeds root manifest limit')
     obj=cbor2.loads(data);payload=cbor2.loads(obj[2]);signer=delegation(payload[6],public) if 6 in payload else public;payload=cose_verify(data,signer)
-    if payload.get(1)!=1 or not 0<payload.get(2,0)<=0xffffffff or payload.get(3)!=0x8000 or payload.get(4)!=0xf000 or len(image)!=0xf000 or payload.get(5)!=hashlib.sha256(image).digest():raise ValueError('Manifest/image mismatch')
+    if payload.get(1)!=1 or not 0<payload.get(2,0)<=0xffffffff or payload.get(3)!=0x9000 or payload.get(4)!=0xe000 or len(image)!=0xe000 or payload.get(5)!=hashlib.sha256(image).digest():raise ValueError('Manifest/image mismatch')
+    if payload.get(7)!=2 or payload.get(8)!=(int.from_bytes(image[12:14],'little')*16) or not 32<=payload[8]<=0x2800:raise ValueError('Shared runtime ABI/prefix mismatch')
     return payload[2]
 
 def main():
@@ -45,16 +46,16 @@ def main():
     if a.cmd=='delegate':
         key=serialization.load_pem_private_key(a.key.read_bytes(),getpass.getpass('Offline owner key passphrase: ').encode());public=serialization.load_pem_public_key(a.public.read_bytes())
         if not isinstance(key.curve,ec.SECP256R1) or not isinstance(public.curve,ec.SECP256R1) or not 0<a.generation<=0xffffffff:raise ValueError('P-256 and positive generation required')
-        cert=cose_sign(key,{1:1,2:a.generation,3:public.public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)[1:],4:0x8000,5:0xf000});delegation(cert,key.public_key())
+        cert=cose_sign(key,{1:1,2:a.generation,3:public.public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)[1:],4:0x9000,5:0xe000});delegation(cert,key.public_key())
         with a.output.open('xb') as f:f.write(cert)
         print('Delegation generation',a.generation);return
     image=a.image.read_bytes()
     if a.cmd=='verify':
         key=serialization.load_pem_public_key(a.public.read_bytes());print('Verified version',verify(a.signature.read_bytes(),image,key));return
-    if len(image)!=0xf000 or not 0<a.version<=0xffffffff: raise ValueError('Wrong image length or version')
+    if len(image)!=0xe000 or not 0<a.version<=0xffffffff: raise ValueError('Wrong image length or version')
     key=serialization.load_pem_private_key(a.key.read_bytes(),getpass.getpass('Private signing key passphrase: ').encode())
     if not isinstance(key,ec.EllipticCurvePrivateKey) or not isinstance(key.curve,ec.SECP256R1): raise ValueError('Owner key must be P-256')
-    payload={1:1,2:a.version,3:0x8000,4:len(image),5:hashlib.sha256(image).digest()};root=key.public_key()
+    payload={1:1,2:a.version,3:0x9000,4:len(image),5:hashlib.sha256(image).digest(),7:2,8:int.from_bytes(image[12:14],"little")*16};root=key.public_key()
     if a.certificate:
         if not a.root_public:raise ValueError('--root-public required with --certificate')
         root=serialization.load_pem_public_key(a.root_public.read_bytes());cert=a.certificate.read_bytes()

@@ -32,7 +32,7 @@ class ToolTests(unittest.TestCase):
             with patch.object(sys,'argv',['full_flash.py','write','--package',str(packet),'--public',str(public)]),patch.object(full_flash,'Hid',side_effect=AssertionError('Plan must not access USB')):full_flash.main()
             preserve_packet=folder/'preserve-update.zip'
             with patch.object(sys,'argv',['full_flash.py','pack','--image',str(target),'--agent',str(out/'maintenance/image.bin'),'--key',str(private),'--version','10','--output',str(preserve_packet),'--preserve-state']),patch('getpass.getpass',return_value=password):full_flash.main()
-            preserved=full_flash.load_package(preserve_packet,owner)[4];self.assertEqual((preserved[1],preserved[9],preserved[10],preserved[11]),(3,0x17000,0x7000,6))
+            preserved=full_flash.load_package(preserve_packet,owner)[4];self.assertEqual((preserved[1],preserved[9],preserved[10],preserved[11]),(3,0x17000,0x7000,7))
 
     def test_delegated_signing_cli(self):
         from cryptography.hazmat.primitives.asymmetric import ec

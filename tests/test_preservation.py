@@ -18,7 +18,7 @@ APP=BOOT=AGENT=None
 ORDER=(*range(8,32),*range(1,8),0)
 def packet(key,image,agent,version=10,preserve=False):
     table=full_flash.sector_hashes(image);m={1:3 if preserve else 2,2:version,3:0,4:0x20000,5:full.sh(image),6:full.sh(agent),7:len(agent),8:full.sh(table)}
-    if preserve:m.update({9:0x17000,10:0x7000,11:6})
+    if preserve:m.update({9:0x17000,10:0x7000,11:7})
     return sign.cose_sign(key,m),table
 class RecoveryTests(unittest.TestCase):
     def setUp(self):
@@ -71,7 +71,7 @@ class CleanReinstallTests(unittest.TestCase):
         key=ec.generate_private_key(ec.SECP256R1());bundle=(BUILD/'bundle.bin').read_bytes();agent=(BUILD/'maintenance/image.bin').read_bytes();raw=key.public_key().public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)[1:]
         v.init(APP);resident=modern.register()[0];nonresident=modern.register(uid=b'nr',resident=False)[0];v.setpin();old_master=ctypes.create_string_buffer(32);APP.host_master_key(old_master);state=v.flash(APP,0x17000,0x7000)
         full.authority(BOOT,key);self.assertEqual(t.update(b'\1'+t.signed_manifest(key,bundle,20)),b'\0');self.assertEqual(t.update(b'\1'+t.signed_manifest(key,bundle,1)),b'\x27')
-        app_sig=t.signed_manifest(key,bundle,1);image=bytearray(b'\xff'*0x20000);image[0x6000:0x6008]=b'SIG2'+struct.pack('<I',len(app_sig));image[0x6008:0x6008+len(app_sig)]=app_sig;image[0x8000:0x17000]=bundle;image[0x1e000:]=bytes(range(256))*32;image=bytes(image);manifest,_,_,table=full.fixture(key,image=image,agent=agent,version=21)
+        app_sig=t.signed_manifest(key,bundle,1);image=bytearray(b'\xff'*0x20000);image[0x7000:0x7008]=b'SIG2'+struct.pack('<I',len(app_sig));image[0x7008:0x7008+len(app_sig)]=app_sig;image[0x9000:0x17000]=bundle;image[0x1e000:]=bytes(range(256))*32;image=bytes(image);manifest,_,_,table=full.fixture(key,image=image,agent=agent,version=21)
         self.assertEqual(t.update(b'\7'+manifest),b'\0');full.authority(AGENT,key);AGENT.host_load(0x17000,state,len(state));full.launch(AGENT,manifest,agent);full.table_start(manifest,table)
         for index in ORDER:self.assertEqual(full.block(index,image),b'\0')
         self.assertEqual(t.update(b'\x0e'),b'\0'+full.sh(image));written=v.flash(AGENT,0,0x20000);self.assertEqual(written,image);self.assertEqual(written[0x17000:0x1e000],b'\xff'*0x7000)

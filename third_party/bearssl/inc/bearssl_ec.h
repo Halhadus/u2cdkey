@@ -348,7 +348,7 @@ typedef struct {
 	 * \return  1 on success, 0 on error.
 	 */
 	uint32_t (*mul)(unsigned char *G, size_t Glen,
-		const unsigned char *x, size_t xlen, int curve);
+		const unsigned char *x, size_t xlen, int curve, void (*poll)(void));
 
 	/**
 	 * \brief Multiply the generator by an integer.
@@ -364,7 +364,7 @@ typedef struct {
 	 * \return  encoded result point length (in bytes).
 	 */
 	size_t (*mulgen)(unsigned char *R,
-		const unsigned char *x, size_t xlen, int curve);
+		const unsigned char *x, size_t xlen, int curve, void (*poll)(void));
 
 	/**
 	 * \brief Multiply two points by two integers and add the
@@ -411,7 +411,7 @@ typedef struct {
 	 */
 	uint32_t (*muladd)(unsigned char *A, const unsigned char *B, size_t len,
 		const unsigned char *x, size_t xlen,
-		const unsigned char *y, size_t ylen, int curve);
+		const unsigned char *y, size_t ylen, int curve, void (*poll)(void));
 } br_ec_impl;
 
 /**
@@ -807,7 +807,7 @@ size_t br_ecdsa_i15_sign_asn1(const br_ec_impl *impl,
  */
 size_t br_ecdsa_i15_sign_raw(const br_ec_impl *impl,
 	const br_hash_class *hf, const void *hash_value,
-	const br_ec_private_key *sk, void *sig);
+	const br_ec_private_key *sk, void *sig, void (*poll)(void));
 
 /**
  * \brief ECDSA signature verifier, "i15" implementation, "asn1" format.
@@ -841,7 +841,7 @@ uint32_t br_ecdsa_i15_vrfy_asn1(const br_ec_impl *impl,
  */
 uint32_t br_ecdsa_i15_vrfy_raw(const br_ec_impl *impl,
 	const void *hash, size_t hash_len,
-	const br_ec_public_key *pk, const void *sig, size_t sig_len);
+	const br_ec_public_key *pk, const void *sig, size_t sig_len, void (*poll)(void));
 
 /**
  * \brief Get "default" ECDSA implementation (signer, asn1 format).

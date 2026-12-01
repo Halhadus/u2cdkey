@@ -11,6 +11,7 @@ PRELUDE='''#define HOST_TEST
 #include "key.h"
 #define update_request diagnostic_request
 #define clock_time() 100u
+#define clock_time_exceed(a,b) 0
 #define usb_poll_key() ((void)0)
 #define read_reg8(a) 0u
 #define read_reg16(a) 0u
@@ -22,13 +23,14 @@ PRELUDE='''#define HOST_TEST
 #define wd_start() ((void)0)
 #define irq_disable() ((void)0)
 #define pm_set_suspend_power_cfg(a,b) ((void)0)
-#define cpu_sleep_wakeup_32k_rc(a,b,c) ((void)0)
+#define cpu_sleep_wakeup_32k_rc(a,b,c) 2
 #define PM_POWER_USB 1
 #define FLD_WAKEUP_SRC_GPIO 1
 #define SUSPEND_MODE 1
 #define PM_WAKEUP_TIMER 1
 unsigned diagnostic_data_crc,diagnostic_bss_nonzero;
 unsigned reg_irq_src,reg_wakeup_en;unsigned char _end_bss_;
+unsigned diagnostic_clock_health(uint8_t *out) { unsigned v[]={100,200,100,0x94,0x0b,0};memcpy(out,v,sizeof(v));return sizeof(v); }
 void trace_emit(unsigned phase) { (void)phase; }
 void trace_usb_snapshot(void) {}
 '''
@@ -61,5 +63,5 @@ class CryptoProtocolTests(unittest.TestCase):
                     if name.startswith(('hid_framing_','timed_suspend_resume_')):return
                     results[transport+'/'+name]=fn()
                 runtime_checks.exercise(mode,Dispatcher(lib,244 if transport=='cdc' else 1024),check,transport=transport)
-        self.assertEqual(len(results),18);self.assertTrue(all(v.get('passed',True) for v in results.values()))
+        self.assertEqual(len(results),20);self.assertTrue(all(v.get('passed',True) for v in results.values()))
 if __name__=='__main__':unittest.main(verbosity=2)

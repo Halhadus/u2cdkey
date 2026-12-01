@@ -65,7 +65,7 @@ def sdk_pm_recovery(base,work):
     source=work/'pm_recovery.S';source.write_text('.section .ram_code.pm_recovery,"ax"\n.code 16\n.balign 4\n.global pm_tim_recover_32k_rc\n.thumb_func\n.type pm_tim_recover_32k_rc,%function\npm_tim_recover_32k_rc:\n.byte '+','.join(str(b) for b in data[:52])+'\n'+''.join('.word '+expected[i]+'\n' for i in sorted(expected))+'.size pm_tim_recover_32k_rc,.-pm_tim_recover_32k_rc\n')
     return source
 
-def build(output,plugin=None,drivers=(),imports=True,quiet=False,defines=()):
+def build(output,plugin=None,drivers=(),imports=True,quiet=False,defines=(),includes=()):
     base=SDK/'chip/B87/drivers'; demo=SDK/'demo/vendor/USB_Demo'; fw=ROOT/'firmware'
     output.mkdir(parents=True,exist_ok=True)
     if not (base/'lib/libdriver.a').is_file(): raise FileNotFoundError('Set U2C_SDK to the pinned Telink Platform SDK checkout')
@@ -84,7 +84,7 @@ def build(output,plugin=None,drivers=(),imports=True,quiet=False,defines=()):
         usb.write_text('void lab_usb_control(unsigned state);\n'+text)
         calibration=SDK/'demo/vendor/common/B87/calibration'
         flags=['-Os','-std=gnu99','-Werror=implicit-function-declaration','-fpack-struct','-fshort-enums','-fshort-wchar','-fms-extensions','-ffreestanding','-fno-builtin','-ffunction-sections','-fdata-sections','-fcommon','-DMCU_CORE_B87=1','-DMCU_STARTUP_SRAM=1','-I'+str(fw),'-I'+str(base),'-I'+str(SDK/'common'),'-I'+str(local),'-I'+str(calibration)]
-        sdk_flags=list(flags);flags += ['-D'+value for value in defines]
+        sdk_flags=list(flags);flags += ['-D'+value for value in defines]+['-I'+str(p) for p in includes]
         resident=LAB_BUILD/'standalone'
         if plugin:
             sources=[Path(plugin).expanduser().resolve()]

@@ -14,7 +14,7 @@ RAM void boot_handoff(unsigned address,unsigned size) {
 #ifdef DIAGNOSTIC_ROOT
     extern void trace_emit(unsigned);trace_emit(0xd5);
 #endif
-    extern unsigned char _handoff_load[],_handoff_end[],_handoff_start[];irq_disable();wd_clear();usb_dp_pullup_en(0);
+    extern unsigned char _handoff_load[],_handoff_end[],_handoff_start[];irq_disable();wd_clear();if(!hardware_secure_state()) { start_reboot();for(;;) {} }usb_dp_pullup_en(0);
     if(size<32 || size>0x7000 || read_reg16(0x63e)) { start_reboot();for(;;) {} }
     unsigned n=_handoff_end-_handoff_start;volatile unsigned char *dst=(void *)0x847c00;for(unsigned i=0;i<n;i++) dst[i]=_handoff_load[i];/* Make the SRAM island executable before branching above the old RAM boundary. */
     R8(0x60c)=0x80;R8(0x60d)=0x80;((void (*)(unsigned,unsigned))0x7c01)(address,size);for(;;) {}

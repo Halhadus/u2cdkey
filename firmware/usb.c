@@ -51,7 +51,7 @@ static RAM void endpoints(void) {
 }
 static RAM void reset_transport(void) {
     owner=rx_used=rx_total=tx_total=tx_used=cancelled=usb_configured=0;control_left=control_valid=0;if(channel==0xfffffffeu) channel=0x1000000;first_channel=channel+1;configured_epoch++;active_channel=0;endpoints();
-    if(executing) deferred_reset=1;else if(!recovery_mode) session_reset();
+    if(executing) deferred_reset=1;else { if(!hardware_secure_state()) crypto_fault=1;if(!recovery_mode) session_reset(); }
 }
 static RAM void control_setup(void) {
     USB_DIAG(1);
@@ -97,7 +97,7 @@ static RAM void hid_execute(void) {
         tx_kind=1;tx_used=0;hid_send_seq=0;return;
     }
     if(rx_cmd==0x81) { for(unsigned i=0;i<rx_total;i++) io[i]=rx[i];tx_total=rx_total;if(!tx_total) { for(unsigned i=0;i<64;i++) hid_tx[i]=0;for(unsigned i=0;i<4;i++) hid_tx[i]=cid>>(24-8*i);hid_tx[4]=0x81;write_packet(1,hid_tx,64);finish_owner();return; } }
-    else if(rx_cmd==0xc0) { unsigned epoch=configured_epoch;executing=1;keepalive_at=ticks();tx_total=update_request(rx,rx_total,io);executing=0;if(epoch!=configured_epoch) { finish_owner();return; } }
+    else if(rx_cmd==0xc0) { unsigned epoch=configured_epoch;executing=1;keepalive_at=ticks();tx_total=update_request(rx,rx_total,io);stack_clear_unused();executing=0;if(epoch!=configured_epoch) { finish_owner();return; } }
     else if((rx_cmd==0x90 || rx_cmd==0x83) && (!recovery_mode || (rx_cmd==0x90 && rx_total==1 && (rx[0]==4 || rx[0]==7) && boot_status==6))) { unsigned epoch=configured_epoch;committed=0;executing=1;keepalive_at=ticks();
 #ifndef ROOT_FIRMWARE
         ctap_channel(cid);
@@ -106,7 +106,7 @@ static RAM void hid_execute(void) {
 #ifndef ROOT_FIRMWARE
         storage_load();
 #endif
-        io[0]=0x2d;tx_total=1; }executing=0;if(epoch!=configured_epoch) { finish_owner();return; } }
+        io[0]=0x2d;tx_total=1; }stack_clear_unused();executing=0;if(epoch!=configured_epoch) { finish_owner();return; } }
     else { hid_error(cid,1);finish_owner();return; }tx_kind=1;tx_used=0;hid_send_seq=0;
 }
 int operation_cancelled(void) { return executing && (cancelled || deferred_reset); }
@@ -129,7 +129,7 @@ RAM void usb_poll_key(void) {
     unsigned irq=usbhw_get_ctrl_ep_irq();if(irq&FLD_CTRL_EP_IRQ_SETUP) { usbhw_clr_ctrl_ep_irq(FLD_CTRL_EP_IRQ_SETUP);control_setup(); }
     else if(irq&FLD_CTRL_EP_IRQ_DATA) { usbhw_clr_ctrl_ep_irq(FLD_CTRL_EP_IRQ_DATA);if(control_valid && (setup[0]&128)) ctrl_send();else usbhw_write_ctrl_ep_ctrl(FLD_EP_DAT_STALL); }
     if(irq&FLD_CTRL_EP_IRQ_STA) { usbhw_clr_ctrl_ep_irq(FLD_CTRL_EP_IRQ_STA);usbhw_write_ctrl_ep_ctrl(control_valid?FLD_EP_STA_ACK:FLD_EP_STA_STALL); }
-    if(deferred_reset && !executing) { deferred_reset=0;if(!recovery_mode) session_reset(); }
+    if(deferred_reset && !executing) { deferred_reset=0;if(!hardware_secure_state()) crypto_fault=1;if(!recovery_mode) session_reset(); }
     if(!usb_configured || !application_ready) return;
     unsigned eps=usbhw_get_eps_irq();if(eps&BIT(1)) usbhw_clr_eps_irq(BIT(1));
     if((eps&BIT(5)) && (!tx_kind || executing)) receive_hid();
@@ -147,7 +147,7 @@ RAM void usb_init_key(void) {
     reset_transport();
 #else
     usb_dp_pullup_en(0);sleep_us(300000);reg_rst0|=FLD_RST0_USB;sleep_us(20);reg_rst0&=~FLD_RST0_USB;reg_clk_en0|=FLD_CLK0_USB_EN;reg_usb_iso_mode=0;
-    usbhw_enable_manual_interrupt(FLD_CTRL_EP_AUTO_STD|FLD_CTRL_EP_AUTO_DESC|FLD_CTRL_EP_AUTO_CFG);gpio_set_input_en(GPIO_PA5,1);gpio_set_input_en(GPIO_PA6,1);BM_CLR(reg_gpio_func(GPIO_PA5),BIT(5)|BIT(6));endpoints();usb_dp_pullup_en(1);dp_through_swire_en(0);
+    usbhw_enable_manual_interrupt(FLD_CTRL_EP_AUTO_STD|FLD_CTRL_EP_AUTO_DESC|FLD_CTRL_EP_AUTO_CFG);gpio_set_input_en(GPIO_PA5,1);gpio_set_input_en(GPIO_PA6,1);BM_CLR(reg_gpio_func(GPIO_PA5),BIT(5)|BIT(6));endpoints();usb_dp_pullup_en(1);dp_through_swire_en(0);if(!hardware_harden()) crypto_fault=1;
 #endif
 }
 #endif

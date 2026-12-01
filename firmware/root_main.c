@@ -52,7 +52,7 @@ RAM int main(void) {
     trace_emit(0xe9);
 #endif
     clock_init_calib_24m_rc_cfg(0);
-    reg_dma_chn_en=reg_irq_mask=reg_rf_irq_mask=0;write_reg8(0xf02,RF_TRX_OFF);/* Preserve SDK clock domains until their dependencies are qualified on this receiver. RF TRX/DMA/IRQ stay off. */
+    reg_dma_chn_en=reg_irq_mask=reg_rf_irq_mask=0;write_reg8(0xf02,RF_TRX_OFF);/* RF TRX/DMA/IRQ stay off before the scoped clock/reset policy is applied. */
     reg_tmr_ctrl16&=~(FLD_TMR2_EN|FLD_TMR2_MODE);reg_tmr2_capt=0;wd_set_interval_ms(2000,24000);wd_start();previous_tick=clock_time();
 #ifdef DIAGNOSTIC_ROOT
     trace_emit(0xea);
@@ -65,11 +65,16 @@ RAM int main(void) {
 #ifdef DIAGNOSTIC_ROOT
     diagnostic_mid_snapshot(mid);trace_emit(0xef);
 #endif
-    int hardware=chip==0x5563 && mid==0x1160c8;root_set_hardware_ok(hardware);
+    int hardware=chip==0x5563 && mid==0x1160c8 && hardware_secure_state();root_set_hardware_ok(hardware);
 #ifdef DIAGNOSTIC_ROOT
     trace_emit(0xeb);
 #endif
-    int valid=hardware && flash_lock_mid1160c8(FLASH_LOCK_LOW_64K_MID1160C8)==1 && owner_key_enabled() && verified_boot();root_update_init(valid);
+#ifdef DIAGNOSTIC_ROOT
+    trace_emit(0xc4);int locked=hardware && flash_lock_mid1160c8(FLASH_LOCK_LOW_96K_MID1160C8)==1;trace_emit(0xc5);int valid=locked && owner_key_enabled() && verified_boot();trace_emit(0xc6);
+#else
+    int valid=hardware && flash_lock_mid1160c8(FLASH_LOCK_LOW_96K_MID1160C8)==1 && owner_key_enabled() && verified_boot();
+#endif
+    root_update_init(valid);
 #ifdef DIAGNOSTIC_ROOT
     trace_emit(0xec);trace_emit(valid?0xd1:0xe2);trace_emit(0xb7);
 #endif

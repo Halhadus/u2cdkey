@@ -5,19 +5,12 @@ import hashlib,json,os,struct,sys,time,zlib
 from pathlib import Path
 from config import ROOT,WORKSPACE,BUILD
 import workspace as w
-OEM_ROOTS={'d61aecf1f65f73bb4829bcc24d7b157a53b199a1fae537ccfbd2d87da82daef8'}
-OEM_BANKS={'311768ba6c29453bf7ecc8bfb9b9f3d6810d65cd9f0992ff1d201566b441a792':'1.00','15caaa7c705629c768dc7c22417abf047cb06b499376c5c8b8fe14c0f606028c':'1.03'}
+from receiver_image import OEM_ROOTS,OEM_BANKS
 AAGUID=bytes.fromhex('7e604f8db12a52e19a0b624355324304')
 def sha(data):return hashlib.sha256(data).hexdigest()
 def classify_flash(data,lab_bank=None):
-    if len(data)!=0x20000:raise ValueError('A complete 128 KiB read is required')
-    root=sha(data[:0x6000]);bank=data[0x6000:0x10000];digest=sha(bank)
-    if root not in OEM_ROOTS:return 'unknown'
-    if digest in OEM_BANKS:return 'oem'
-    if lab_bank is not None:
-        wrapper=bytearray(lab_bank);wrapper[0x9f00:0x9f08]=b'U2CKEY1\0';struct.pack_into('<I',wrapper,0x9f40,(~zlib.crc32(wrapper[:0x9f40]))&0xffffffff)
-        if bank==lab_bank or bank==wrapper:return 'lab'
-    return 'unknown'
+    from receiver_image import classify_flash as classify
+    return classify(data,lab_bank,OEM_ROOTS,OEM_BANKS)
 def lab_client(port=None):
     sys.path.insert(0,str(ROOT/'tests/hardware/vendor/lab/standalone/host'))
     from client import Client
@@ -41,7 +34,7 @@ def inspect_device(port=None,device=None):
         try:
             if vendor or cdc:raise RuntimeError('Multiple receiver modes detected')
             status=hid.update(b'\0')
-            if len(status)==27 and status[0]==2 and struct.unpack_from('<II',status,3)==(0x8000,0xf000):return {'mode':'key-root','owner_enabled':bool(status[1]),'bootable':bool(int.from_bytes(status[23:27],'little'))}
+            if len(status)==27 and status[0]==2 and struct.unpack_from('<II',status,3)==(0x9000,0xe000):return {'mode':'key-root','owner_enabled':bool(status[1]),'bootable':bool(int.from_bytes(status[23:27],'little'))}
             if len(status)==11 and status[0]==2:
                 transport=object.__new__(Transport);transport.hid=hid;info=Ctap2(transport).get_info()
                 if info.aaguid==AAGUID and 'FIDO_2_1' in info.versions:return {'mode':'key-app','firmware_version':info.firmware_version,'pin_set':info.options.get('clientPin',False)}

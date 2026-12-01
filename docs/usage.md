@@ -44,4 +44,4 @@ Install the generated `.pub` key on the server. `ecdsa-sk` uses ES256 instead. T
 
 ## Linux disk unlock
 
-U2CDKey implements `hmac-secret`, which FIDO2 disk-unlock clients use to derive an unlocking secret. LUKS2 enrollment is available through [systemd-cryptenroll](https://www.freedesktop.org/software/systemd/man/latest/systemd-cryptenroll.html). Boot-time support depends on the distribution's initramfs and systemd configuration. OpenSSH and disk-unlock integration are not yet covered by this project's integration tests.
+U2CDKey implements `hmac-secret`, which FIDO2 disk-unlock clients use to derive an unlocking secret. LUKS2 enrollment is available through [systemd-cryptenroll](https://www.freedesktop.org/software/systemd/man/latest/systemd-cryptenroll.html). Boot-time support depends on the distribution's initramfs and systemd configuration. Verify enrollment and boot-time unlock with the intended client and boot environment.

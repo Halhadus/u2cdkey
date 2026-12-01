@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "key.h"
+#include "shared_runtime.h"
 #include "calibration.h"
 extern unsigned char user_calib_adc_vref(user_calib_from_e,unsigned int);
 extern unsigned char user_calib_freq_offset(user_calib_from_e,unsigned int);
@@ -21,10 +22,10 @@ RAM int main(void) {
     irq_disable();wd_stop();pm_tim_recover=pm_tim_recover_32k_rc;cpu_wakeup_init(LDO_MODE,INTERNAL_CAP_XTAL24M);
     user_calib_freq_offset(USER_CALIB_FROM_FLASH,FLASH_CAP_VALUE_ADDR_128K);user_calib_vdd_f(USER_CALIB_FROM_FLASH,FLASH_VDDF_CALIB_ADDR_128K);
     clock_init(SYS_CLK_24M_Crystal);clock_init_calib_24m_rc_cfg(0);reg_dma_chn_en=0;reg_irq_mask=0;reg_rf_irq_mask=0;write_reg8(0xf02,RF_TRX_OFF);
-    /* Preserve SDK clock domains until their dependencies are qualified on this receiver. RF TRX/DMA/IRQ stay off. */
+    /* RF TRX/DMA/IRQ stay off before the scoped clock/reset policy is applied. */
     reg_tmr_ctrl16&=~(FLD_TMR2_EN|FLD_TMR2_MODE);reg_tmr2_capt=0;reg_tmr_sta=FLD_TMR_STA_TMR2;reg_irq_src=FLD_IRQ_TMR2_EN;wd_set_interval_ms(2000,24000);wd_start();
-    usb_init_key();previous_tick=clock_time();
-    if(read_reg16(0x7e)!=0x5563) boot_status=1;else if(flash_read_mid()!=0x1160c8) boot_status=2;else if(!crypto_init()) boot_status=4;else if(!selftest()) boot_status=5;else if(!storage_load()) boot_status=6;
+    if(!hardware_secure_state()) crypto_fault=1;usb_init_key();previous_tick=clock_time();
+    if(!shared_runtime_ready()) boot_status=7;else if(read_reg16(0x7e)!=0x5563) boot_status=1;else if(flash_read_mid()!=0x1160c8) boot_status=2;else if(crypto_fault || !crypto_init()) boot_status=4;else if(!selftest()) boot_status=5;else if(!storage_load()) boot_status=6;
     if(boot_status) update_enter();
     application_ready=1;for(;;) { ctap_poll(ticks());usb_poll_key();if(!recovery_mode) power_poll(); }
 }

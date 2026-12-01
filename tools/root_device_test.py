@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Reject unauthorized manifests on the installed root; never supply a valid update authorization."""
+from build import release_version
 import argparse,datetime,hashlib,struct
 from pathlib import Path
 from cryptography.hazmat.primitives import serialization
@@ -10,7 +11,7 @@ from update import wait_root
 from workspace import write_json
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--device');p.add_argument('--public',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args();owner=serialization.load_pem_public_key(a.public.read_bytes());wrong=ec.generate_private_key(ec.SECP256R1());report={'version':'1.0.0','timestamp_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'checks':{},'all_passed':False,'complete':False,'flash_readback_available':False,'scope':'real root rejection/status stability; physical extraction and immutable hardware trust are outside this interface'};d=None
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--device');p.add_argument('--public',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args();owner=serialization.load_pem_public_key(a.public.read_bytes());wrong=ec.generate_private_key(ec.SECP256R1());report={'version':release_version(),'timestamp_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'checks':{},'all_passed':False,'complete':False,'flash_readback_available':False,'scope':'real root rejection/status stability; physical extraction and immutable hardware trust are outside this interface'};d=None
     try:
         if owner.public_numbers()==wrong.public_key().public_numbers():raise AssertionError('Wrong-owner fixture collision')
         def observe(event):
@@ -21,7 +22,7 @@ def main():
             write_json(a.output,report)
         d,before=wait_root(a.device,observe=observe);report['root_info_before']=before.hex()
         if len(before)!=27 or before[:2]!=b'\2\1' or not struct.unpack_from('<I',before,23)[0] or struct.unpack_from('<I',before,11)[0]:raise AssertionError('Root with owner-enabled bootable app and no update in progress required')
-        report['checks']['owner_verified_bootable']={'passed':True,'status':before.hex()};payload={1:1,2:1,3:0x8000,4:0xf000,5:hashlib.sha256(b'unsigned-test').digest()}
+        report['checks']['owner_verified_bootable']={'passed':True,'status':before.hex()};payload={1:1,2:1,3:0x9000,4:0xe000,5:hashlib.sha256(b'unsigned-test').digest()}
         tests=[('unsigned',b'\1'+bytes(100)),('wrong_owner',b'\1'+cose_sign(wrong,payload)),('wrong_scope',b'\1'+cose_sign(wrong,{**payload,3:0})),('unsigned_full_flash',b'\7'+bytes(100))]
         for name,request in tests:
             answer=d.call(0x40,request)

@@ -8,6 +8,7 @@
     if(op==1 && n>=32 && n<=288) { int ok=ed_public(p,out+1) && ed_sign(p,p+32,n-32,out+33);out[0]=ok?0:0x7f;return ok?97:1; }
     if(op==2 && !n) { out[0]=0;out[1]=ed_selftest();return 2; }
     if(op==3 && n==16) { extern uint64_t __muldi3(uint64_t,uint64_t);uint64_t a,b,z;memcpy(&a,p,8);memcpy(&b,p+8,8);z=__muldi3(a,b);memcpy(out+1,&z,8);out[0]=0;return 9; }
+    if(op==7 && n==8) { unsigned a=le32(p),b=le32(p+4);int x=(int)a,y=(int)b;if(!b || (a==0x80000000u && b==0xffffffffu)) return 1;out[0]=0;putle32(out+1,a/b);putle32(out+5,a%b);putle32(out+9,(unsigned)(x/y));putle32(out+13,(unsigned)(x%y));return 17; }
     if(op==5 && n==64) { crypto_eddsa_reduce(out+1,p);out[0]=0;return 33; }
     if(op==6 && n==96) { crypto_eddsa_mul_add(out+1,p,p+32,p+64);out[0]=0;return 33; }
 #elif DIAG_MODE==2

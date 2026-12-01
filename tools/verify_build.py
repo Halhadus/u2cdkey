@@ -9,7 +9,7 @@ from config import BUILD
 def inspect(folder,limit):
     image=(folder/'image.bin').read_bytes();raw=(folder/'firmware.elf').read_bytes();e=struct.unpack_from('<16sHHIIIIIHHHHHH',raw)
     if raw[:6]!=b'\x7fELF\x01\x01' or e[4]&~1:raise ValueError('TC32 ELF32 entry mismatch')
-    sections=[struct.unpack_from('<10I',raw,e[6]+i*e[11]) for i in range(e[12])];ss=sections[e[13]];strings=raw[ss[4]:ss[4]+ss[5]];programs=[struct.unpack_from('<8I',raw,e[5]+i*e[9]) for i in range(e[10])];symbols={}
+    sections=[struct.unpack_from('<20I',raw,e[6]+i*e[11]) for i in range(e[12])];ss=sections[e[13]];strings=raw[ss[4]:ss[4]+ss[5]];programs=[struct.unpack_from('<8I',raw,e[5]+i*e[9]) for i in range(e[10])];symbols={}
     for sec in sections:
         if sec[1]!=2:continue
         st=sections[sec[6]];names=raw[st[4]:st[4]+st[5]]
@@ -33,7 +33,7 @@ def inspect(folder,limit):
             continue
         prog=next((p for p in programs if p[0]==1 and p[2]<=sec[3] and sec[3]+sec[5]<=p[2]+p[4]),None)
         if prog is None:raise ValueError('No load segment '+name)
-        lma=prog[3]+sec[3]-prog[2]-(0 if folder.name=='root' else 0x8000)
+        lma=prog[3]+sec[3]-prog[2]-(0 if folder.name=='root' else 0x9000)
         if lma<0 or lma+sec[5]>len(image) or any(lma<b and a<lma+sec[5] for a,b in ranges):raise ValueError('Overlapping Flash load ranges '+name)
         ranges.append((lma,lma+sec[5]))
         if image[lma:lma+sec[5]]!=raw[sec[4]:sec[4]+sec[5]]:raise ValueError('ELF/image byte mismatch '+name)
@@ -55,12 +55,19 @@ def verify(folder):
     from build import source_digest
     meta=json.loads((folder/'manifest.json').read_text());result={}
     if meta.get('source_tree_sha256')!=source_digest() or meta.get('code_tree_sha256')!=source_digest(True):raise ValueError('Target artifacts were built from different source bytes')
-    for name,limit in (('root',0x6000),('maintenance',0x7000),('application',0xf000)):
+    for name,limit in (('root',0x7000),('maintenance',0x7000),('application',0xe000)):
         data=(folder/name/'image.bin').read_bytes()
         if hashlib.sha256(data).hexdigest()!=meta['images'][name]['sha256']:raise ValueError('Manifest image hash '+name)
         result[name]=inspect(folder/name,limit)
+    if result['application']['stack_bytes']<8192:raise ValueError('Application must reserve at least 8192 stack bytes for protocol and software ECC work')
+    scratch=next((s for s in result['root']['sections'] if s['section']=='.shared_state'),None)
+    if not scratch or scratch['vma']!='0x840190' or scratch['bytes']!=12:raise ValueError('Shared SDK scratch layout mismatch')
+    root=(folder/'root/image.bin').read_bytes();api=struct.unpack_from('<20I',root,0x2c00)
+    if api[:4]!=(0x31523255,2,80,0x2800) or any(not a&1 or not 0x2c50<=a&~1<len(root) for a in api[4:]):raise ValueError('Shared runtime table/address bounds')
+    if result['root']['startup_copy_bytes']>0x2c00 or result['application']['startup_copy_bytes']>0x2800:raise ValueError('Shared XIP/copy prefix overlap')
+    result['shared_runtime']={'version':2,'table_address':hex(0x2c00),'caller_owned_contexts':True,'function_addresses':[hex(a) for a in api[4:]],'mutable_static_bytes':12,'shared_scratch_address':'0x840190'}
     bundle=(folder/'bundle.bin').read_bytes()
-    if len(bundle)!=0xf000 or hashlib.sha256(bundle).hexdigest()!=meta['bundle_sha256']:raise ValueError('Bundle hash/length')
+    if len(bundle)!=0xe000 or hashlib.sha256(bundle).hexdigest()!=meta['bundle_sha256']:raise ValueError('Bundle hash/length')
     app=(folder/'application/image.bin').read_bytes()
     if bundle[:len(app)]!=app:raise ValueError('Bundle content mismatch')
     (folder/'layout-report.json').write_text(json.dumps(result,indent=2)+'\n');return result

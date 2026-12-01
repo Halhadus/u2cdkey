@@ -15,6 +15,7 @@ class Native:
     def call(self,command,data,**kwargs):
         assert command==0x40
         if data==b'\x30':return b'\0'+r.u32(0x39544f52,0x51ca7e29,sum(self.lib.host_erase_count(i) for i in range(32)),self.lib.host_program_count(),0,json.loads((HW_BUILD/'root-probe/manifest.json').read_text())['initialized_data_crc32'],0)
+        if data==b'\x34':return b'\0'+r.u32(1000,2000,1000,0x94,0x0b,0)
         support.LIB=self.lib;return support.update(data)
     def update(self,p):
         v=self.call(0x40,p)
@@ -37,9 +38,11 @@ class RootPolicyTests(unittest.TestCase):
         for image,authorization in ((self.image,r.manifest(self.image,key=wrong)),(self.image[:-1]+b'\xfe',r.manifest(self.image)),(bytes(bad),r.manifest(bytes(bad))),(self.image,b'')):
             self.stage(image,authorization);self.assertEqual(r.root_info(self.h)['bootable'],0)
 class GateTests(unittest.TestCase):
-    def report(self):return {'version':'1.0.0-preinstall','hid_enabled':True,'source_tree_sha256':'source','candidate_source_bytes_verified':True,'complete':True,'baseline':{'all_checks_passed':True},'backup':{'sha256':'image','status':16},'checks':{**{name:{'passed':True,'status':'passed'} for name in REQUIRED},'full_flash_restore':{'passed':True,'status':'passed','result':{'all_131072_bytes_restored':True,'sha256':'image','status':16}},'lab_return':{'passed':True,'status':'passed','result':{'abi':7}}}}
+    def report(self):return {'version':'1.2.0-preinstall','test_generation':14,'hid_enabled':True,'source_tree_sha256':'source','candidate_source_bytes_verified':True,'complete':True,'baseline':{'all_checks_passed':True},'backup':{'sha256':'image','status':16},'checks':{**{name:{'passed':True,'status':'passed'} for name in REQUIRED},'full_flash_restore':{'passed':True,'status':'passed','result':{'all_131072_bytes_restored':True,'sha256':'image','status':16}},'lab_return':{'passed':True,'status':'passed','result':{'abi':7}}}}
     def test_preinstall_proof_does_not_claim_complete_production_boot(self):
         gate=evaluate(self.report(),'source');self.assertTrue(gate['passed']);self.assertFalse(gate['production_boot_proven']);report=self.report();report['code_tree_sha256']='code';self.assertTrue(evaluate(report,'promoted-source','code')['passed']);self.assertFalse(evaluate(report,'promoted-source','different-code')['passed'])
+    def test_previous_generation_does_not_satisfy_expanded_gate(self):
+        report=self.report();report['test_generation']=13;self.assertFalse(evaluate(report,'source')['passed'])
     def test_each_required_missing_or_failed_proof_blocks_gate(self):
         for name in REQUIRED:
             report=self.report();del report['checks'][name];self.assertFalse(evaluate(report,'source')['passed'],name)

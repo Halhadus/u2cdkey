@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later. Test-only hardware substitution. */
 #include "key.h"
+#include "monocypher-ed25519.h"
 #include <openssl/bn.h>
 #include <openssl/ec.h>
 #include <openssl/ecdsa.h>
@@ -26,6 +27,11 @@ static uint32_t clock_ms;
 static unsigned erases[32],programs;
 static long budget=-1;
 static int signing_fault;
+static unsigned ed_sign_fault_pass,ed_sign_calls;
+void host_ed_sign_fault(unsigned pass) { ed_sign_fault_pass=pass;ed_sign_calls=0; }
+unsigned host_ed_sign_calls(void) { return ed_sign_calls; }
+void __real_crypto_ed25519_sign(uint8_t signature[64],const uint8_t key[64],const uint8_t *message,size_t n);
+void __wrap_crypto_ed25519_sign(uint8_t signature[64],const uint8_t key[64],const uint8_t *message,size_t n) { __real_crypto_ed25519_sign(signature,key,message,n);ed_sign_calls++;if(ed_sign_fault_pass && ed_sign_calls==ed_sign_fault_pass) signature[0]^=1; }
 static unsigned profile_hashes,profile_pending,profile_max,profile_polls;
 void host_profile_reset(void) { profile_hashes=profile_pending=profile_max=profile_polls=0; }
 unsigned host_profile_hashes(void) { return profile_hashes; }
@@ -71,8 +77,8 @@ void ctap_test_power_cycle(void);
 #else
 void ctap_test_power_cycle(void) {}
 #endif
-void host_init(void) { memset(flash_bytes,255,sizeof(flash_bytes));memset(erases,0,sizeof(erases));programs=0;clock_ms=0;budget=-1;signing_fault=0;boot_status=0;crypto_fault=recovery_mode=0;wipe(owner_public_key,64);update_host_reset();session_reset();ctap_test_power_cycle();storage_load(); }
-void host_reboot(void) { clock_ms=0;budget=-1;signing_fault=0;boot_status=0;crypto_fault=recovery_mode=0;update_host_reset();session_reset();ctap_test_power_cycle();storage_load(); }
+void host_init(void) { memset(flash_bytes,255,sizeof(flash_bytes));memset(erases,0,sizeof(erases));programs=0;clock_ms=0;budget=-1;signing_fault=0;host_ed_sign_fault(0);boot_status=0;crypto_fault=recovery_mode=0;wipe(owner_public_key,64);update_host_reset();session_reset();ctap_test_power_cycle();storage_load(); }
+void host_reboot(void) { clock_ms=0;budget=-1;signing_fault=0;host_ed_sign_fault(0);boot_status=0;crypto_fault=recovery_mode=0;update_host_reset();session_reset();ctap_test_power_cycle();storage_load(); }
 void host_budget(long bytes) { budget=bytes; }
 static int consume(void) { if(!budget) return 0;if(budget>0) budget--;return 1; }
 int flash_read_safe(unsigned a,void *p,unsigned n) { if(a>sizeof(flash_bytes) || n>sizeof(flash_bytes)-a) return 0;memcpy(p,flash_bytes+a,n);return 1; }

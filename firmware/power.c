@@ -11,10 +11,10 @@ void power_poll(void) {
     if(!(irq_get_src()&FLD_IRQ_USB_PWDN_EN)) { suspended=0;suspend_at=0;return; }
     if(!suspend_at) { suspend_at=ticks();return; }
     if((uint32_t)(ticks()-suspend_at)<6) return;
-    if(!suspended) { usb_prepare_suspend();rc_24m_cal();suspended=1; }
-    /* Keep the USB domain powered. A 2 ms timer wake is also a bounded fallback
+    if(!suspended) { usb_prepare_suspend();if(!hardware_crypto_clear()) { crypto_fault=1;return; }rc_24m_cal();suspended=1; }
+    /* Keep the USB domain powered. A 5 ms timer wake is also a bounded fallback
      * if the USB core wake path is unavailable on this receiver revision. */
     key_watchdog(0);pm_set_suspend_power_cfg(PM_POWER_USB,1);reg_wakeup_en&=~FLD_WAKEUP_SRC_GPIO;
-    cpu_sleep_wakeup_32k_rc(SUSPEND_MODE,PM_WAKEUP_CORE|PM_WAKEUP_TIMER,clock_time()+32000);
-    irq_disable();pm_set_suspend_power_cfg(PM_POWER_USB,0);key_watchdog(2000);
+    cpu_sleep_wakeup_32k_rc(SUSPEND_MODE,PM_WAKEUP_CORE|PM_WAKEUP_TIMER,clock_time()+80000);
+    irq_disable();if(!hardware_secure_state()) crypto_fault=1;pm_set_suspend_power_cfg(PM_POWER_USB,0);key_watchdog(2000);
 }

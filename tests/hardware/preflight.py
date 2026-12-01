@@ -12,6 +12,16 @@ def trace(c,base=0x1d000):
     stats=words(raw[0x20:0x40]);identity=words(raw[0x60:0x80]);return {'address':base,'phases':phases,'raw':raw.hex(),'usb_snapshot':dict(zip(('magic','bus_resets','setup_requests','set_configurations','stalls','reset_registers','execution_boundary','swire'),stats)) if stats[0]==0x39534255 else None,'medium':'workspace NOR Flash','analog_retention_required':False,'identity_snapshot':dict(zip(('magic','chip','initialized_data_crc32','bss_nonzero','registers_0x60','registers_0x64','system_timer_delta','mid'),identity)) if identity[0]==0x33444952 else None}
 
 def run(c,w,check):
+    def hardening():
+        v=words(w.call('hardening'));checked(v==[1,1,1,1,16,160],'Interface/operand cleanup failed');checked(c.info()['abi']==7,'Lab USB did not survive probe');return {'gate_readback':True,'aes_key_bytes_cleared':16,'pke_words_cleared':160,'controls_restored':True,'immutable_protection':False}
+    check('production_interface_and_crypto_cleanup',hardening)
+    def flash_guards():
+        w.dirty=True;w.progress(dirty=True,last_sector=0x17000);v=words(w.call('hardening',1));checked(v==[1,12,1,1],'Production Flash guard/BP probe failed');return {'bp_values':[0,4,8,12,16,28],'protected_and_unprotected_workspace_writes':12,'cross_page_write_verified':True,'address_bounds_checked':True,'original_status_restored':True,'readback_succeeds_under_all_flash_bp':True,'bp_provides_read_protection':False}
+    check('production_flash_guards',flash_guards)
+    from capability_checks import run as capability_run
+    capability_run(c,w,check)
+    from extended_checks import run as extended_run
+    extended_run(c,w,check)
     w.protect(16);w.sector(0x1d000,b'\xff'*4096)
     check('flash_write_protection',lambda:{'words':words(w.call('flashio',3)),'actual_program_while_locked':True,'write_address':0x1dff0})
     check('durable_trace_write',lambda:{'words':words(w.call('trace_probe')),'flash_trace':trace(c)})

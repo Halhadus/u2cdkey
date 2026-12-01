@@ -5,7 +5,7 @@ import cbor2
 from cryptography.hazmat.primitives import hashes,serialization
 from cryptography.hazmat.primitives.asymmetric import ec,utils
 from baseline import ROOT,checked,u32,words
-from runtime_checks import connect_hid,usb_snapshot
+from runtime_checks import connect_hid,usb_snapshot,clock_health
 from preflight import trace
 APP_BASE,APP_SIZE=0x1d000,4096
 OWNER=ec.derive_private_key(1,ec.SECP256R1())
@@ -50,6 +50,7 @@ class Suite:
                 if name.startswith('workspace_root/') and name not in self.report.setdefault('checks',{}):self.report['checks'][name]={'status':'not_tested','passed':None,'reason':'Staged root did not enumerate; dependent authorization/handoff test was not executed'}
             self.save();self.leave();return False
         try:
+            self.check('workspace_root/timer_progress',lambda:clock_health(self.h,b'\x34'))
             wrong=ec.derive_private_key(4,ec.SECP256R1());self.check('workspace_root/wrong_owner_rejected',lambda:reject(self.h,b'\1'+manifest(self.image,2,wrong)));self.check('workspace_root/unsigned_rejected',lambda:reject(self.h,b'\1'+bytes(100)));self.check('workspace_root/wrong_scope_rejected',lambda:reject(self.h,b'\1'+manifest(self.image,2,base=0)))
             self.check('workspace_root/signed_update',lambda:upload(self.h,self.image,manifest(self.image,2)));self.check('workspace_root/rollback_rejected',lambda:reject(self.h,b'\1'+manifest(self.image,1)));changed=self.image[:-1]+b'\xfe';self.check('workspace_root/same_version_different_hash_rejected',lambda:reject(self.h,b'\1'+manifest(changed,2)))
             leaf1=ec.derive_private_key(2,ec.SECP256R1());cert1=certificate(leaf1,1);leaf2=ec.derive_private_key(3,ec.SECP256R1());cert2=certificate(leaf2,2)

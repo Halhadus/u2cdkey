@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Installed authenticator functional tests. Uses the existing CTAP PIN; never resets the device."""
+from build import release_version
 import argparse,datetime,getpass,hashlib,json,os,sys,time,traceback
 import cbor2
 from pathlib import Path
@@ -83,10 +84,11 @@ class FunctionalTest:
         metadata=self.manager().get_metadata();require(metadata[2]>=2,'At least two free resident slots are needed')
         self.state={'schema':1,'run':os.urandom(8).hex(),'baseline_count':metadata[1],'baseline_blob_hashes':blob_hashes(LargeBlobs(self.ctap).read_blob_array()),'initial_always_uv':bool(info.options.get('alwaysUv')),'restore_always_uv':False,'planned':[],'blob_keys':[]}
         self.save();return {'used':metadata[1],'available_slots':metadata[2],'requested_capacity':self.capacity,'touch_policy':'automatic UP; standard PIN supplies UV'}
-    def create(self,rp,uid,alg=-7,rich=False,protect=2):
+    def create(self,rp,uid,alg=-7,rich=False,protect=2,payment=False):
         user={'id':uid,'name':'N'*64 if rich else 'user-001','displayName':'D'*64 if rich else 'User 001'};entity={'id':rp,'name':'R'*64 if rich else 'Service 001'}
         self.state['planned'].append({'rp':rp,'uid':uid.hex()});self.save()
         digest=os.urandom(32);ext={'hmac-secret':True,'largeBlobKey':True,'credBlob':bytes(range(32)),'credProtect':protect};mc_secret=None
+        if payment:ext['thirdPartyPayment']=True
         if rich:
             request,mc_secret=self.hmac_request(PinProtocolV2(),bytes(range(32)));ext['hmac-secret-mc']=request
         result=self.ctap.make_credential(digest,entity,user,[{'type':'public-key','alg':alg}],extensions=ext,options={'rk':True},**self.args(digest,PERM.MAKE_CREDENTIAL,rp))
@@ -94,7 +96,7 @@ class FunctionalTest:
         require(result.fmt=='packed' and result.auth_data.is_user_verified() and result.auth_data.is_user_present(),'Attestation/UV/UP mismatch')
         require(result.auth_data.extensions.get('credBlob') is True and result.auth_data.extensions.get('hmac-secret') is True,'Credential extensions missing')
         require(result.auth_data.extensions.get('credProtect')==protect and len(result.large_blob_key)==32,'credProtect/largeBlobKey mismatch')
-        row={'rp':entity,'user':user,'cid':credential.credential_id,'public':credential.public_key,'key':result.large_blob_key,'protect':protect}
+        row={'rp':entity,'user':user,'cid':credential.credential_id,'public':credential.public_key,'key':result.large_blob_key,'protect':protect,'payment':payment}
         if mc_secret is not None:row['mc_hmac']=PinProtocolV2().decrypt(mc_secret,result.auth_data.extensions['hmac-secret-mc'])
         return row
     def assertion(self,row,uv=True,protocol=None,extensions=None):
@@ -111,7 +113,7 @@ class FunctionalTest:
             self.checkpoint('metadata.enumerate_credential',index=i,total=len(rows))
             rp=rps[row['rp']['id']];require(rp[3]==row['rp'],'RP metadata was truncated or changed')
             found=[x for x in manager.enumerate_creds(rp[4]) if x[7]['id']==row['cid']];require(len(found)==1,'Credential missing from enumeration');found=found[0]
-            require(found[6]==row['user'] and found[8]==row['public'] and found[10]==row['protect'] and found[11]==row['key'],'Credential metadata mismatch')
+            require(found[6]==row['user'] and found[8]==row['public'] and found[10]==row['protect'] and found[11]==row['key'] and found.get(12) is row.get('payment',False),'Credential metadata mismatch')
     def rich_credentials(self):
         run=self.state['run'];rp=run+'a'*(63-len(run))+'.'+'b'*63+'.'+'c'*63+'.'+'d'*61
         require(len(rp)==253,'Test RP length mismatch');self.rich=[self.create(rp,os.urandom(64),alg,True,protect) for alg,protect in ((-7,2),(-8,3))];self.metadata(self.rich)
@@ -145,10 +147,22 @@ class FunctionalTest:
         require(self.hmac_value(row,PinProtocolV2(),salts[:32])==a[:32],'Single salt output mismatch');row['hmac_expected']=a
         if not self.state['initial_always_uv']:require(self.hmac_value(row,PinProtocolV2(),salts,False)!=a,'UV/non-UV hmac-secret keys were not separated')
         return {'pin_protocols':[1,2],'one_and_two_salts':True,'hmac_secret_mc_matches_uv_assertion':True,'uv_separation_checked':not self.state['initial_always_uv']}
+    def modern_metadata(self):
+        identifiers=[]
+        for protocol in (PinProtocolV1(),PinProtocolV2()):
+            _,token=self.token(PERM.PERSISTENT_CREDENTIAL_MGMT,protocol=protocol);a=self.ctap.get_info();b=self.ctap.get_info();identity=a.get_identifier(token);store=a.get_cred_store_state(token)
+            require(len(identity)==len(store)==16 and a.enc_identifier!=b.enc_identifier and a.enc_cred_store_state!=b.enc_cred_store_state,'Encrypted metadata/IV mismatch');require(identity==b.get_identifier(token) and store==b.get_cred_store_state(token),'Read-only GetInfo changed metadata');identifiers.append(identity)
+        require(identifiers[0]==identifiers[1],'PIN protocols decrypted different device IDs');self.metadata_token=token;self.metadata_identifier=identity;before=store
+        row=self.create('payment-'+self.state['run']+'.test',os.urandom(32),payment=True);require(self.ctap.get_info().get_cred_store_state(token)!=before,'Resident creation did not change store state');self.metadata([row]);response=self.assertion(row,extensions={'thirdPartyPayment':True});require(response.auth_data.extensions['thirdPartyPayment'] is True,'Resident payment flag was lost')
+        for enabled in (False,True):
+            digest=os.urandom(32);result=self.ctap.make_credential(digest,row['rp'],{'id':os.urandom(32)},[{'type':'public-key','alg':-7}],extensions={'thirdPartyPayment':enabled},options={'rk':False},**self.args(digest,PERM.MAKE_CREDENTIAL,row['rp']['id']));credential=result.auth_data.credential_data;credential.public_key.verify(result.auth_data+digest,result.att_stmt['sig']);digest=os.urandom(32);assertion=self.ctap.get_assertion(row['rp']['id'],digest,[descriptor(credential.credential_id)],extensions={'thirdPartyPayment':True},**self.args(digest,PERM.GET_ASSERTION,row['rp']['id']));credential.public_key.verify(assertion.auth_data+digest,assertion.signature);require(assertion.auth_data.extensions['thirdPartyPayment'] is enabled,'Non-resident payment flag mismatch')
+        self.metadata_store=self.ctap.get_info().get_cred_store_state(token);return {'pin_protocols':[1,2],'encrypted_identifier_and_store_state':True,'fresh_ivs':True,'resident_mutation_changes_state':True,'resident_and_nonresident_payment_flags':True,'pin_complexity_policy':self.ctap.get_info().pin_complexity_policy,'mandatory_boot_unlock':False}
     def large_blobs(self):
         key=self.rich[0]['key'];self.state['blob_keys'].append(key.hex());self.save();self.blob_data=os.urandom(3000);blobs=self.blobs();self.baseline_blobs=blobs.read_blob_array();blobs.put_blob(key,self.blob_data);require(blobs.get_blob(key)==self.blob_data,'Large Blob readback mismatch');return {'payload_bytes':len(self.blob_data),'fragmented_write':True,'independent_aead_readback':True}
     def persistence(self):
         require(self.restart is not None,'A real reboot callback is required');self.device=self.restart(self.device);self.ctap=Ctap2(self.device);self.metadata(self.rich)
+        if hasattr(self,'metadata_token'):
+            info=self.ctap.get_info();require(info.get_identifier(self.metadata_token)==self.metadata_identifier and info.get_cred_store_state(self.metadata_token)==self.metadata_store,'Encrypted metadata changed across reboot')
         require(self.hmac_value(self.rich[0],PinProtocolV2(),bytes(range(64)))==self.rich[0]['hmac_expected'],'hmac-secret changed across reboot');require(self.blobs().get_blob(self.rich[0]['key'])==self.blob_data,'Large Blob changed across reboot');return {'signed_root_application_reboot':True,'resident_metadata_hmac_and_blob_preserved':True}
     def configuration(self):
         info=self.ctap.get_info();self.config().set_min_pin_length(info.min_pin_length);require(not self.ctap.get_info().force_pin_change,'Same minimum PIN length unexpectedly forced a change')
@@ -156,7 +170,7 @@ class FunctionalTest:
             self.state['restore_always_uv']=True;self.save();self.config().toggle_always_uv();require(self.ctap.get_info().options['alwaysUv'],'AlwaysUV toggle did not apply');rejected(lambda:self.assertion(self.rich[0],False),0x36);self.assertion(self.rich[0]);self.config().toggle_always_uv();require(not self.ctap.get_info().options['alwaysUv'],'AlwaysUV restore failed');self.state['restore_always_uv']=False;self.save()
         return {'minimum_pin_length_unchanged':info.min_pin_length,'always_uv_enforced_and_original_policy_preserved':True}
     def u2f(self):
-        u2f=Ctap1(self.device);require(u2f.get_version()=='U2F_V2','U2F version mismatch');challenge=os.urandom(32);app=os.urandom(32)
+        u2f=Ctap1(self.device);require(u2f.get_version()=='U2F_V2','U2F version mismatch');challenge=os.urandom(32);rp='u2cdkey-u2f-'+self.state['run']+'.test';app=hashlib.sha256(rp.encode()).digest()
         if self.state['initial_always_uv']:
             try:u2f.register(challenge,app)
             except ApduError as error:require(error.code==0x6986,'Unexpected U2F policy rejection');return {'version':'U2F_V2','blocked_by_existing_always_uv':True}
@@ -165,7 +179,11 @@ class FunctionalTest:
         try:u2f.authenticate(challenge,app,registration.key_handle,True)
         except ApduError as error:require(error.code==0x6985,'U2F check-only status mismatch')
         else:raise AssertionError('U2F check-only was accepted as authentication')
-        return {'registration_attestation_and_authentication_signatures_verified':True,'check_only':True,'resident_slots_used':0}
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import ec
+        public=ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(),registration.public_key);digest=os.urandom(32);assertion=self.ctap.get_assertion(rp,digest,[descriptor(registration.key_handle)],**self.args(digest,PERM.GET_ASSERTION,rp));public.verify(assertion.signature,assertion.auth_data+digest,ec.ECDSA(hashes.SHA256()))
+        digest=os.urandom(32);created=self.ctap.make_credential(digest,{'id':rp},{'id':os.urandom(32)},[{'type':'public-key','alg':-7}],options={'rk':False},**self.args(digest,PERM.MAKE_CREDENTIAL,rp));key=created.auth_data.credential_data.public_key;q=b'\x04'+key[-2]+key[-3];challenge=os.urandom(32);result=u2f.authenticate(challenge,app,created.auth_data.credential_data.credential_id);result.verify(app,challenge,q)
+        return {'ctap1_to_ctap2_and_ctap2_to_ctap1':True,'registration_attestation_and_authentication_signatures_verified':True,'check_only':True,'resident_slots_used':0}
     def token_lifetime(self):
         protocol,token=self.token(PERM.CREDENTIAL_MGMT);manager=CredentialManagement(self.ctap,protocol,token);self.pause(31);rejected(manager.get_metadata,0x33)
         protocol,token=self.token(PERM.PERSISTENT_CREDENTIAL_MGMT);manager=CredentialManagement(self.ctap,protocol,token);self.pause(31);manager.get_metadata();rejected(lambda:manager.delete_cred(descriptor(self.rich[0]['cid'])),0x33)
@@ -213,7 +231,7 @@ class FunctionalTest:
             self.state=json.loads(self.path.read_text());require(self.state.get('schema')==1,'Unsupported cleanup journal');self.check('cleanup',self.cleanup);return
         self.check('preconditions',self.prepare)
         try:
-            for name,fn in [('rich_resident_credentials',self.rich_credentials),('discovery_and_credential_management',self.discover_and_manage),('credential_protection',self.protections),('hmac_secret_extensions',self.hmac_extensions),('large_blobs',self.large_blobs),('reboot_persistence',self.persistence),('configuration_policy',self.configuration),('u2f',self.u2f),('token_lifetime',self.token_lifetime),('resident_capacity',self.capacity_test)]:self.check(name,fn)
+            for name,fn in [('rich_resident_credentials',self.rich_credentials),('discovery_and_credential_management',self.discover_and_manage),('credential_protection',self.protections),('hmac_secret_extensions',self.hmac_extensions),('modern_metadata_and_payment',self.modern_metadata),('large_blobs',self.large_blobs),('reboot_persistence',self.persistence),('configuration_policy',self.configuration),('u2f',self.u2f),('token_lifetime',self.token_lifetime),('resident_capacity',self.capacity_test)]:self.check(name,fn)
             self.check('selection',lambda:self.ctap.selection())
         except BaseException as primary:
             try:
@@ -226,7 +244,7 @@ class FunctionalTest:
 
 def main():
     from config import WORKSPACE
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--device');p.add_argument('--output',type=Path,required=True);p.add_argument('--capacity',type=int,choices=range(2,65),default=64);p.add_argument('--cleanup',action='store_true');a=p.parse_args();report={'version':'1.0.0','test_suite_version':'1.0.0','timestamp_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'checks':{},'physical_target':True,'ctap_certification':False,'complete':False};runner=None;device=None;exitcode=1
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--device');p.add_argument('--output',type=Path,required=True);p.add_argument('--capacity',type=int,choices=range(2,65),default=64);p.add_argument('--cleanup',action='store_true');a=p.parse_args();report={'version':release_version(),'test_suite_version':'1.2.0','timestamp_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'checks':{},'physical_target':True,'ctap_certification':False,'complete':False};runner=None;device=None;exitcode=1
     try:
         device=connect(a.device);require(Ctap2(device).get_info().options.get('clientPin'),'Standard CTAP PIN is not set; run ./u2cdkey pin set once first')
         pin=getpass.getpass('Existing standard CTAP PIN (never saved): ');runner=FunctionalTest(device,pin,WORKSPACE/'state/functional-test.json',report,a.output,a.capacity,restart=lambda d:restart_application(d,a.device),reconnect=lambda:wait_application(a.device));runner.run(a.cleanup);report['complete']=True;exitcode=0

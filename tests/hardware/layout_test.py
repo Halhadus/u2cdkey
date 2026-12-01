@@ -16,6 +16,9 @@ def artifact(name):
             sym,address,size,info,other,index=struct.unpack_from('<IIIBBH',raw,off);symbols[names[sym:].split(b'\0',1)[0].decode()]=address
     return (folder/'image.bin').read_bytes(),symbols,sections,programs,json.loads((folder/'manifest.json').read_text())
 class LayoutTests(unittest.TestCase):
+    def test_ed25519_uses_standalone_stack_instead_of_lab_rpc(self):
+        profiles=json.loads((HW_BUILD/'runtimes.json').read_text());self.assertNotIn('ed25519-rpc',profiles);ed=profiles['ed25519-runtime'];self.assertFalse(ed['fixed_address_rpc']);self.assertGreaterEqual(ed['stack_budget'],8192)
+
     def test_all_startup_images_use_actual_physical_initialized_data(self):
         import zlib
         for label in PROFILES:

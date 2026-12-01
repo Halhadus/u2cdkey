@@ -28,24 +28,27 @@ Follow [installation](docs/installation.md) for USB permissions, receiver detect
 - [Workspace](docs/workspace.md): keys, backups, paths and build output.
 - [Architecture](docs/architecture.md): memory layout, storage, cryptography and USB service.
 - [Development](docs/development.md) and [testing](docs/testing.md): builds, automated tests and receiver diagnostics.
+- [Hardware capabilities](docs/hardware.md): measured interfaces, crypto behavior and unsupported security controls.
+- [Feature decisions](docs/feature-decisions.md): implementation candidates and deferred applications.
 - [Recovery](docs/recovery.md): interrupted transfers and restoration.
 
 ## Features
 
-**Done**: implemented. **Partial**: implemented with the limits shown. **TODO**: planned or incomplete. **N/A**: unavailable on this hardware or outside the FIDO application.
+**Done**: implemented. **Partial**: implemented with the limits shown. **TODO**: planned or incomplete. **Deferred**: a candidate listed with its rationale in [feature decisions](docs/feature-decisions.md). **N/A**: unavailable on this hardware or outside the FIDO application.
+
+[Hardware capabilities](docs/hardware.md) describes the measured peripheral, crypto, Flash and power behavior. [Testing](docs/testing.md) covers automated checks and tests on a receiver.
 
 ### Protocols and credentials
-
 
 | Capability | Status | Implementation / limit |
 | --- | --- | --- |
 | USB FIDO HID | Done | CTAPHID INIT, PING, CBOR, MSG, CANCEL and KEEPALIVE; channel allocation, busy and timeout handling; 1024-byte messages. |
 | FIDO2 / WebAuthn authenticator | Done | CTAP 2.0/2.1 MakeCredential, GetAssertion and GetNextAssertion over USB HID. |
-| Full CTAP 2.3 advertisement | TODO | GetInfo currently advertises `FIDO_2_0` and `FIDO_2_1`. Additional CTAP 2.3 commands and metadata remain to be implemented. |
+| Full CTAP 2.3 advertisement | TODO | GetInfo currently advertises `FIDO_2_0` and `FIDO_2_1`. Selected newer metadata/extensions are implemented; the complete CTAP 2.3 command set is not advertised. |
 | U2F / CTAP1 | Done | Version, registration, authentication and check-only requests over USB HID. |
 | Legacy WebAuthn AppID compatibility | Partial | CTAP1 is available; browser AppID and credential-migration interoperability needs integration coverage. |
-| ES256 | Done | P-256 with SHA-256; COSE algorithm `-7`, using the target PKE driver. |
-| Ed25519 | Done | COSE algorithm `-8`; Monocypher scalar/SHA-512 operations with target point multiplication. |
+| ES256 | Done | P-256 with SHA-256; COSE algorithm `-7`; SDK PKE point arithmetic, ECDSA signing and verification. |
+| Ed25519 | Done | COSE algorithm `-8`; SDK Edwards PKE with Monocypher scalar/SHA-512 operations; deterministic signatures are generated twice and compared before use. |
 | Non-discoverable credentials | Done | 64-byte authenticated credential handles bound to the RP; registration does not consume a resident slot. |
 | Discoverable credentials / passkeys | Done | 64 resident slots backed by variable-length records. Available capacity also depends on metadata size. |
 | RP and user metadata | Done | 253-byte RP IDs, 64-byte RP/user/display names and 64-byte user IDs; UTF-8 truncation respects code-point boundaries. |
@@ -69,13 +72,13 @@ Follow [installation](docs/installation.md) for USB permissions, receiver detect
 | Standard ClientPIN | Done | Set/change PIN, persistent retries, temporary power-cycle blocking and retry exhaustion. |
 | PIN/UV auth protocols 1 and 2 | Done | ECDH, protocol-specific KDF, encryption and MAC, with token permission and RP binding. |
 | Permission-scoped session tokens | Done | MakeCredential, GetAssertion, credential management, Large Blob writes and authenticator configuration. |
-| Persistent read-only credential management / PPUAT | Partial | Persistent `pcmr` token for RP/credential enumeration. Encrypted metadata and conditional-mediation support are incomplete. |
+| Persistent read-only credential management / PPUAT | Partial | Persistent `pcmr` tokens for RP/credential enumeration and encrypted identifier/store metadata are implemented. Conditional-mediation interoperability needs platform testing. |
 | Credential Management | Done | Store metadata, RP/credential enumeration, credential deletion and user-info updates. |
 | AlwaysUV | Done | Configurable user-verification requirement, also enforced for U2F requests. |
 | Minimum PIN length | Done | Default 4 code points; configurable minimum, force-change state and disclosure to up to 8 configured RPs. |
 | Maximum PIN length | Done | 63 UTF-8 bytes with code-point validation; returned by GetInfo. |
-| PIN complexity policy / policy URL | TODO | Complexity validation and corresponding policy metadata are not implemented. |
-| UV usage count metadata | TODO | `uvCountSinceLastPinEntry` accounting and metadata. |
+| PIN complexity policy / policy URL | Done | Optional standard configuration, Unicode pattern checks, force-change and RP-limited disclosure. Disabled by default; see [PIN policy](docs/pin-policy.md). |
+| UV usage count metadata | N/A | `uvCountSinceLastPinEntry` describes built-in UV; the receiver uses a client-entered PIN. |
 | Built-in biometric / on-device PIN input | N/A | User verification uses a client-entered PIN; no on-device input hardware. |
 | `makeCredUvNotRqd` | Done | Supports non-UV non-resident creation when permitted. Resident creation requires PIN authorization when a PIN is configured. |
 | `credProtect` | Done | Levels 1, 2 and 3, including protected discovery and UV-required credentials. |
@@ -85,13 +88,13 @@ Follow [installation](docs/installation.md) for USB permissions, receiver detect
 | WebAuthn PRF | Partial | The hmac-secret primitives are implemented; browser PRF interoperability needs integration coverage. |
 | `largeBlobKey` | Done | Per-credential key derivation and retrieval. |
 | Large Blob array | Done | 4096-byte serialized array with fragmented writes, integrity validation and atomic bank replacement. |
-| `encIdentifier` | TODO | Encrypted authenticator identifier. |
-| `encCredStoreState` | TODO | Encrypted credential-store change state, including registration, deletion, user-info updates and reset. |
-| Conditional mediation / passkey autofill | TODO | Encrypted metadata, client integration and associated token lifecycle support. |
-| `thirdPartyPayment` / SPC primitives | TODO | Credential attributes and assertion handling for Secure Payment Confirmation. |
-| `previewSign` | TODO | Preview signing protocol and client integration. |
-| ARKG | TODO | Asynchronous remote key generation support. |
-| `transportsForReset` | TODO | Reset-transport metadata in GetInfo. |
+| `encIdentifier` | Done | Per-reset random device identifier, encrypted with HKDF-derived AES-128-CBC and a fresh IV. Persistent PIN tokens authorize decryption. |
+| `encCredStoreState` | Done | Stable across reads, GC and reboot; changes on resident creation, deletion, user-info updates and reset. No extra record or sector per mutation. |
+| Conditional mediation / passkey autofill | Partial | Persistent read-only tokens and encrypted device/store metadata are implemented. Autofill also requires client support. |
+| `thirdPartyPayment` / SPC primitives | Done | Authenticated flag in resident/non-resident handles, assertion output and Credential Management field `0x0c`. Payment UI is provided by the client. |
+| `previewSign` | Deferred | U2CDKey has no compatible signing application. |
+| ARKG | Deferred | Requires a compatible derivation/signing application and an independent key namespace. |
+| `transportsForReset` | Done | GetInfo identifies USB as the reset transport. |
 | Authenticator reset | Done | Clears PIN and credentials within the startup reset window; user presence is automatic. |
 | Vendor command discovery | Partial | The signed maintenance transport is available; standard authenticatorConfig vendor-command discovery is not implemented. |
 
@@ -110,16 +113,20 @@ Follow [installation](docs/installation.md) for USB permissions, receiver detect
 | Immutable ROM Secure Boot | N/A | No supported immutable signed-boot chain for this target. |
 | Secure element / physical extraction resistance | N/A | General-purpose MCU with external Flash; no secure element. |
 | Documented permanent debug/OTP lock | N/A | Permanent debug/boot locks are not used; the documented ADC calibration eFuse is not a secure-boot facility. |
-| Runtime SWire disable | Partial | Disabled during normal operation; reset-time physical access remains possible. |
-| Flash write protection | Partial | Reversible block-protect bits protect lower Flash; update routines unlock the required regions. |
+| Runtime interface controls | Done | SPI/I2C/UART/SWire, PWM/QDEC, audio/DFIFO and idle DMA/AES/PKE controls. RF TX/RX, DMA and IRQ are off; the shared modem/STimer domain is retained. RBG is enabled only for entropy collection. Gates are checked at lifecycle boundaries and remain volatile. |
+| Flash write protection | Partial | 96 KiB block protection covers the bootloader and complete application. Checked writers unlock protected destinations temporarily and restore BP. |
 | Credential-handle protection | Done | AES-256-CCM with RP-bound authenticated data and HKDF-derived keys. The external Flash is not physically encrypted. |
 | Resident storage / GC | Done | Variable-length records, shared RP metadata, spare-sector garbage collection and atomic publication. |
 | TRNG and DRBG | Done | Target entropy source with startup/runtime checks feeding HMAC-DRBG. |
-| Hardware-assisted crypto | Done | PKE-backed P-256/Edwards operations and supported AES-128 operations; software AES-256 and upstream hashes/scalar routines. |
+| Hardware operand cleanup | Done | Explicit clear/readback of 16 AES key bytes and 160 documented PKE operand words, plus AES chaining reset. Failure blocks crypto operations. |
+| P-256 input validation | Done | Canonical field coordinates, curve membership, signature scalar bounds and nonzero ECDH results. |
+| Hardware-assisted crypto | Done | AES-128 encrypts metadata with software cross-check and operand cleanup. P-256 and Edwards point operations use the SDK PKE driver; the maintenance agent uses PKE for signature validation. AES-256 remains software. |
+| Shared crypto runtime | Done | Versioned PKE/HMAC/SHA-256 XIP services; application signatures bind the ABI and copied SRAM prefix before erase. Bootloader/full-image replacement remains owner-authorized. |
+| Health diagnostics | Done | Read-only boot/fault and peripheral-control status through `./u2cdkey device health`; no memory, key or entropy export. |
 | Watchdog / USB service | Done | Cooperative polling during storage and credential management; watchdog service during normal operation. |
-| Power management | Partial | Unused RF TRX/DMA/IRQ disabled; USB suspend/resume handling. Current consumption has not been characterized. |
+| Power management | Partial | Unused peripheral domains are held in reset or gated. USB suspend uses core wake with a 5 ms timer fallback. Deep sleep/32 KiB retention probes are included; current draw needs external measurement. |
 | Automatic power-loss recovery for root rewrite | N/A | Interrupted bootloader programming may require physical recovery. |
-| OpenPGP, PIV, OTP/OATH, YubiHSM Auth | N/A | Not implemented; U2CDKey provides FIDO authentication. |
+| OpenPGP, PIV, OTP/OATH | Deferred | Separate applications require their own transport, key management and authorization; see feature decisions. |
 | FIDO / FIPS certification | N/A | Not certified. |
 
 ## Specifications and dependencies

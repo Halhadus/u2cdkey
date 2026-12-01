@@ -56,7 +56,7 @@ class DelegationTests(unittest.TestCase):
     def setUp(self):
         v.init(BOOT);self.root=ec.generate_private_key(ec.SECP256R1());BOOT.host_owner(self.root.public_key().public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)[1:]);self.image=(BUILD/'bundle.bin').read_bytes()
     def signed(self,key,version,generation):
-        cert=sign.cose_sign(self.root,{1:1,2:generation,3:key.public_key().public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)[1:],4:0x8000,5:0xf000});return sign.cose_sign(key,{1:1,2:version,3:0x8000,4:0xf000,5:hashlib.sha256(self.image).digest(),6:cert})
+        cert=sign.cose_sign(self.root,{1:1,2:generation,3:key.public_key().public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)[1:],4:0x9000,5:0xe000});return sign.cose_sign(key,{1:1,2:version,3:0x9000,4:0xe000,5:hashlib.sha256(self.image).digest(),6:cert,7:2,8:(int.from_bytes(self.image[12:14],"little")*16)})
     def test_owner_delegation_rotation_revokes_previous_generation(self):
         a=ec.generate_private_key(ec.SECP256R1());b=ec.generate_private_key(ec.SECP256R1());first=self.signed(a,1,1);self.assertEqual(sign.verify(first,self.image,self.root.public_key()),1);self.assertEqual(t.update(b'\1'+first),b'\0');second=self.signed(b,2,2);self.assertEqual(t.update(b'\1'+second),b'\0');BOOT.host_reboot();self.assertEqual(t.update(b'\1'+self.signed(a,99,1)),b'\x27');self.assertEqual(t.update(b'\1'+second),b'\0')
     def test_wrong_owner_or_leaf_rejected_without_erase(self):

@@ -10,6 +10,7 @@ static int lab_ready(struct lab_call *c,unsigned n) { return c && c->capacity>=n
 static unsigned lab_arg(struct lab_call *c,unsigned i,unsigned fallback) { unsigned x=fallback;if(c->length>=4*i+4) memcpy(&x,c->data+4*i,4);return x; }
 static void lab_word(struct lab_call *c,unsigned i,unsigned v) { memcpy(c->data+4*i,&v,4); }
 unsigned flash_read_mid(void);
+unsigned efuse_get_adc_calib_value(void);
 unsigned char flash_read_status_mid1160c8(void);
 unsigned char flash_lock_mid1160c8(unsigned);
 unsigned char flash_unlock_mid1160c8(void);

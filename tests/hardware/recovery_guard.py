@@ -3,9 +3,14 @@ from paths import TARGET,HW_BUILD,BUILD,WORKSPACE
 import contextlib,json,os,signal
 from pathlib import Path
 from baseline import checked,private_write,sha
-ORIGINALS={'f4b0ac66a06891bc75acbee361a0875decbef47133344c65d43fdb8303083654':'3fd36c08c8c95fdb108ffc65ef33d2ade539dac234db37ea111ff7734b77e2c4'}
-def original_guard(image):
-    expected=ORIGINALS.get(sha(image[0x1e000:]));checked(expected is None or sha(image)==expected,'Known unit is not at its verified original Lab snapshot. Restore u2c-stage2-backup-3fd36c08c8c95fdb.bin first; no new workspace backup will be accepted as the original.')
+from receiver_image import lab_identity
+from errors import DiagnosticError
+def original_guard(image,expected=None):
+    identity=lab_identity(image)
+    if expected is not None and image!=expected:
+        sectors=[i for i in range(32) if image[i*4096:(i+1)*4096]!=expected[i*4096:(i+1)*4096]]
+        raise DiagnosticError('lab_baseline_mismatch','Lab image differs from the registered reference; inspect ./u2cdkey lab restore before testing',{'observed':identity,'expected_sha256':sha(expected),'different_sectors':sectors,'lab_restore_can_repair':all(16<=i<30 for i in sectors)})
+    return identity
 @contextlib.contextmanager
 def cleanup_guard(report):
     old=signal.getsignal(signal.SIGINT)

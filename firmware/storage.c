@@ -1,14 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later. Bounded Flash journal with sector copy/commit/retire GC. */
 #include "key.h"
-#ifndef HOST_TEST
-#include "flash/flash_mid1160c8.h"
-#endif
+#include "tinycrypt/hmac_prng.h"
 #define SECTOR_HEADER 20u
 #define RECORD_HEADER 16u
 #define KEY_CONFIG (2*FIDO_SLOTS)
 #define KEY_BLOB (KEY_CONFIG+1)
 #define KEY_COUNT (KEY_BLOB+1)
-#define CORE_SIZE 388u
+#define CORE_SIZE 420u
 #define NO_KEY 0xffffffffu
 #define RP_KEY(i) (FIDO_SLOTS+(i))
 typedef struct { uint32_t address,sequence;uint16_t length;uint8_t kind,pad; } Index;
@@ -21,57 +19,27 @@ static unsigned sequence,epoch,active_sector,pending_rp=NO_KEY;
 static uint32_t counter_next,counter_limit;
 KeyState state;
 int storage_ok,storage_full;
-#ifndef HOST_TEST
-#ifdef FULL_FLASH_AGENT
-#define FLASH_LOW 0u
-#define FLASH_HIGH 0x20000u
-#else
-#ifdef DIAGNOSTIC_ROOT
-#define FLASH_LOW 0x1b000u
-#define FLASH_HIGH 0x1e000u
-#else
-#define FLASH_LOW MANIFEST_A
-#define FLASH_HIGH 0x1e000u
-#endif
-#endif
-RAM int flash_read_safe(unsigned a,void *p,unsigned n) { if(a>0x20000 || n>0x20000-a) return 0;flash_read_page(a,n,p);return 1; }
-#ifdef DIAGNOSTIC_ROOT
-unsigned diagnostic_erases,diagnostic_programs;
-#endif
-RAM int flash_erase_safe(unsigned a) { if(a<FLASH_LOW || a>=FLASH_HIGH || (a&4095)) return 0;unsigned old=flash_read_status_mid1160c8()&FLASH_WRITE_STATUS_BP_MID1160C8;if(a<0x10000 && flash_unlock_mid1160c8()!=1) return 0;
-#ifdef DIAGNOSTIC_ROOT
-    diagnostic_erases++;
-#endif
-    flash_erase_sector(a);int ok=flash_lock_mid1160c8(old)==1;wd_clear();return ok; }
-RAM int flash_write_safe(unsigned a,const void *p,unsigned n) {
-    if(a<FLASH_LOW || a>=FLASH_HIGH || n>FLASH_HIGH-a) return 0;unsigned old=flash_read_status_mid1160c8()&FLASH_WRITE_STATUS_BP_MID1160C8;if(a<0x10000 && flash_unlock_mid1160c8()!=1) return 0;
-#ifdef DIAGNOSTIC_ROOT
-    diagnostic_programs++;
-#endif
-    const uint8_t *v=p;uint8_t check[32];int ok=1;while(n && ok) { unsigned z=256-(a&255);if(z>n) z=n;flash_write_page(a,z,(uint8_t *)v);for(unsigned o=0;o<z;o+=32) { unsigned k=z-o;if(k>32) k=32;flash_read_page(a+o,k,check);for(unsigned j=0;j<k;j++) if(check[j]!=v[o+j]) ok=0; }a+=z;v+=z;n-=z;wd_clear(); }
-    if(flash_lock_mid1160c8(old)!=1) ok=0;return ok;
-}
-#endif
+
 static unsigned base(unsigned sector) { return STORE_BASE+4096*sector; }
 static unsigned record_size(unsigned n) { return (RECORD_HEADER+n+3)&~3u; }
 static int all_ff(const uint8_t *p,unsigned n) { for(unsigned i=0;i<n;i++) if(p[i]!=255) return 0;return 1; }
 static int erased(unsigned address,unsigned n) { uint8_t b[64];for(unsigned i=0;i<n;i+=64) { unsigned z=n-i;if(z>64) z=64;if(!flash_read_safe(address+i,b,z) || !all_ff(b,z)) return 0; }return 1; }
 static int fail(void) { storage_ok=0;return 0; }
 static int read_record(unsigned address,uint8_t h[16]) {
-    if(!flash_read_safe(address,h,16) || !equal(h,"REC6",4)) return 0;unsigned n=h[4]|((unsigned)h[5]<<8),key=h[6];if(n>1028 || key>=KEY_COUNT || h[7]>2 || !le32(h+8) || record_size(n)>4096-(address&4095)) return 0;
+    if(!flash_read_safe(address,h,16) || !equal(h,"REC7",4)) return 0;unsigned n=h[4]|((unsigned)h[5]<<8),key=h[6];if(n>1028 || key>=KEY_COUNT || h[7]>2 || !le32(h+8) || record_size(n)>4096-(address&4095)) return 0;
     uint8_t b[64];uint32_t crc=crc32_update(0xffffffff,h+4,8);for(unsigned o=0;o<n;o+=64) { unsigned z=n-o;if(z>64) z=64;if(!flash_read_safe(address+16+o,b,z)) return 0;crc=crc32_update(crc,b,z); }return crc==le32(h+12);
 }
 /* kind: 0 config/blob, 1 resident credential/RP, 2 credential tombstone. */
 static int write_record(unsigned address,unsigned key,unsigned kind,unsigned seq,const void *payload,unsigned n) {
     uint8_t h[16];memset(h,255,16);h[4]=n;h[5]=n>>8;h[6]=key;h[7]=kind;putle32(h+8,seq);uint32_t crc=crc32_update(0xffffffff,h+4,8);crc=crc32_update(crc,payload,n);putle32(h+12,crc);
-    if(!flash_write_safe(address+4,h+4,12) || (n && !flash_write_safe(address+16,payload,n)) || !flash_write_safe(address,"REC6",4)) return 0;return read_record(address,h);
+    if(!flash_write_safe(address+4,h+4,12) || (n && !flash_write_safe(address+16,payload,n)) || !flash_write_safe(address,"REC7",4)) return 0;return read_record(address,h);
 }
 static void use_record(unsigned key,unsigned kind,unsigned seq,unsigned address,unsigned n) { index_table[key].address=address;index_table[key].sequence=seq;index_table[key].length=n;index_table[key].kind=kind;if(seq>sequence) sequence=seq; }
 static int begin_sector(unsigned s,unsigned replaces) {
-    if(epoch==0xffffffffu || !flash_erase_safe(base(s)) || !erased(base(s),4096)) return 0;uint8_t h[20];memset(h,255,sizeof(h));putle32(h+4,++epoch);putle32(h+8,replaces);putle32(h+12,6);putle32(h+16,crc32_update(0xffffffff,h+4,12));
+    if(epoch==0xffffffffu || !flash_erase_safe(base(s)) || !erased(base(s),4096)) return 0;uint8_t h[20];memset(h,255,sizeof(h));putle32(h+4,++epoch);putle32(h+8,replaces);putle32(h+12,7);putle32(h+16,crc32_update(0xffffffff,h+4,12));
     if(!flash_write_safe(base(s)+4,h+4,16)) return 0;sectors[s].epoch=epoch;sectors[s].replaces=replaces;sectors[s].end=SECTOR_HEADER;sectors[s].valid=0;return 1;
 }
-static int commit_sector(unsigned s) { if(!flash_write_safe(base(s),"SEC6",4)) return 0;uint8_t h[20];if(!flash_read_safe(base(s),h,20) || !equal(h,"SEC6",4) || le32(h+16)!=crc32_update(0xffffffff,h+4,12)) return 0;sectors[s].valid=1;return 1; }
+static int commit_sector(unsigned s) { if(!flash_write_safe(base(s),"SEC7",4)) return 0;uint8_t h[20];if(!flash_read_safe(base(s),h,20) || !equal(h,"SEC7",4) || le32(h+16)!=crc32_update(0xffffffff,h+4,12)) return 0;sectors[s].valid=1;return 1; }
 static int live_key(unsigned key) { return index_table[key].address && (key<FIDO_SLOTS || key>=2*FIDO_SLOTS || rp_refs[key-FIDO_SLOTS] || pending_rp==key-FIDO_SLOTS); }
 static unsigned sector_live(unsigned s,unsigned exclude) { unsigned total=0;for(unsigned k=0;k<KEY_COUNT;k++) if(k!=exclude && live_key(k) && (index_table[k].address&~4095u)==base(s)) total+=record_size(index_table[k].length);return total; }
 unsigned storage_live_bytes(void) { unsigned n=0;for(unsigned k=0;k<KEY_COUNT;k++) if(live_key(k)) n+=record_size(index_table[k].length);return n; }
@@ -105,16 +73,16 @@ static int append(unsigned key,unsigned kind,const void *payload,unsigned n) {
     unsigned source=NO_KEY,best=4097;for(unsigned step=1;step<=STORE_SECTORS;step++) { unsigned i=(active_sector+step)%STORE_SECTORS;if(!sectors[i].valid) continue;unsigned bytes=sector_live(i,key);if(bytes+need<=4096-SECTOR_HEADER && bytes<best) { best=bytes;source=i; } }
     if(source==NO_KEY) { storage_full=1;return 0; }return collect(spare,source,key,kind,payload,n);
 }
-static int core_valid(void) { return state.fido_pin_set<=1 && state.fido_retries<=8 && state.always_uv<=1 && state.min_pin>=4 && state.min_pin<=63 && state.pin_len<=63 && state.force_change<=1 && state.min_rp_count<=8 && state.large_len<=LARGE_BLOB_SIZE; }
+static int core_valid(void) { return state.fido_pin_set<=1 && state.fido_retries<=8 && state.always_uv<=1 && state.min_pin>=4 && state.min_pin<=63 && state.pin_len<=63 && state.force_change<=1 && state.metadata_protocol>=1 && state.metadata_protocol<=2 && state.pin_complexity<=1 && state.min_rp_count<=8 && state.large_len<=LARGE_BLOB_SIZE; }
 static void core_encode(uint8_t b[CORE_SIZE]) {
-    memcpy(b,state.serial,8);memcpy(b+8,state.fido_pin,16);b[24]=state.fido_pin_set;b[25]=state.fido_retries;b[26]=state.always_uv;b[27]=state.min_pin;b[28]=state.pin_len;b[29]=state.force_change;memcpy(b+30,state.min_rps,256);b[286]=state.min_rp_count;b[287]=0;putle32(b+288,state.sign_counter);memcpy(b+292,state.master_key,32);memcpy(b+324,state.persistent_tokens,64);
+    memcpy(b,state.serial,8);memcpy(b+8,state.fido_pin,16);b[24]=state.fido_pin_set;b[25]=state.fido_retries;b[26]=state.always_uv;b[27]=state.min_pin;b[28]=state.pin_len;b[29]=state.force_change;memcpy(b+30,state.min_rps,256);b[286]=state.min_rp_count;b[287]=state.pin_complexity|((state.metadata_protocol-1)<<1);putle32(b+288,state.sign_counter);memcpy(b+292,state.master_key,32);memcpy(b+324,state.persistent_tokens,64);memcpy(b+388,state.device_id,16);memcpy(b+404,state.store_state,16);
 }
 static int core_decode(void) {
-    uint8_t b[CORE_SIZE];if(index_table[KEY_CONFIG].kind || index_table[KEY_CONFIG].length!=CORE_SIZE || !flash_read_safe(index_table[KEY_CONFIG].address+16,b,CORE_SIZE) || b[287]) return 0;
-    memcpy(state.serial,b,8);memcpy(state.fido_pin,b+8,16);state.fido_pin_set=b[24];state.fido_retries=b[25];state.always_uv=b[26];state.min_pin=b[27];state.pin_len=b[28];state.force_change=b[29];memcpy(state.min_rps,b+30,256);state.min_rp_count=b[286];state.sign_counter=le32(b+288);memcpy(state.master_key,b+292,32);memcpy(state.persistent_tokens,b+324,64);wipe(b,sizeof(b));return 1;
+    uint8_t b[CORE_SIZE];if(index_table[KEY_CONFIG].kind || index_table[KEY_CONFIG].length!=CORE_SIZE || !flash_read_safe(index_table[KEY_CONFIG].address+16,b,CORE_SIZE)) return 0;
+    memcpy(state.serial,b,8);memcpy(state.fido_pin,b+8,16);state.fido_pin_set=b[24];state.fido_retries=b[25];state.always_uv=b[26];state.min_pin=b[27];state.pin_len=b[28];state.force_change=b[29];memcpy(state.min_rps,b+30,256);state.min_rp_count=b[286];state.sign_counter=le32(b+288);memcpy(state.master_key,b+292,32);memcpy(state.persistent_tokens,b+324,64);if(b[287]>3) return 0;state.pin_complexity=b[287]&1;state.metadata_protocol=1+(b[287]>>1);memcpy(state.device_id,b+388,16);memcpy(state.store_state,b+404,16);wipe(b,sizeof(b));return 1;
 }
 static void empty_blob(void) { uint8_t h[32];state.large_len=17;state.large_blob[0]=0x80;hash256(state.large_blob,1,h);memcpy(state.large_blob+1,h,16);wipe(h,32); }
-static int defaults(void) { wipe(&state,sizeof(state));state.fido_retries=8;state.min_pin=4;empty_blob();return random_bytes(state.serial,8) && random_bytes(state.master_key,32) && random_bytes(state.persistent_tokens,64); }
+static int defaults(void) { wipe(&state,sizeof(state));state.fido_retries=8;state.min_pin=4;state.metadata_protocol=2;empty_blob();return random_bytes(state.serial,8) && random_bytes(state.master_key,32) && random_bytes(state.persistent_tokens,64) && random_bytes(state.device_id,16) && random_bytes(state.store_state,16); }
 static int same_payload(unsigned key,const void *data,unsigned n) { Index *e=&index_table[key];if(!e->address || e->length!=n) return 0;uint8_t b[64];const uint8_t *v=data;for(unsigned i=0;i<n;i+=64) { unsigned z=n-i;if(z>64) z=64;if(!flash_read_safe(e->address+16+i,b,z) || !equal(b,v+i,z)) return 0; }return 1; }
 int storage_blob_read(unsigned offset,void *out,unsigned n) { return blob_bank<2 && offset<=state.large_len && n<=state.large_len-offset && flash_read_safe(BLOB_BASE+blob_bank*4096+offset,out,n); }
 int storage_blob_reload(void) {
@@ -136,10 +104,10 @@ static const uint8_t *rp_hash(unsigned id) {
 static int refs(void) { memset(rp_refs,0,sizeof(rp_refs));for(unsigned i=0;i<FIDO_SLOTS;i++) if(credential_used(i)) { uint8_t rp;if(!flash_read_safe(index_table[i].address+16+64,&rp,1) || rp>=FIDO_SLOTS || !index_table[RP_KEY(rp)].address || index_table[RP_KEY(rp)].kind!=1) return 0;rp_refs[rp]++; }return 1; }
 int storage_load(void) {
     wipe(&state,sizeof(state));memset(index_table,0,sizeof(index_table));memset(sectors,0,sizeof(sectors));rp_cache_id[0]=rp_cache_id[1]=NO_KEY;rp_cache_next=storage_blob_staging=0;blob_bank=NO_KEY;memset(rp_refs,0,sizeof(rp_refs));sequence=epoch=active_sector=0;counter_next=counter_limit=0;pending_rp=NO_KEY;storage_ok=storage_full=0;
-    unsigned valid=0;for(unsigned i=0;i<STORE_SECTORS;i++) { uint8_t h[20];if(!flash_read_safe(base(i),h,20)) return 0;if(equal(h,"SEC6",4) && le32(h+12)==6 && le32(h+16)==crc32_update(0xffffffff,h+4,12) && le32(h+4)) { sectors[i].valid=1;sectors[i].epoch=le32(h+4);sectors[i].replaces=le32(h+8);if(sectors[i].epoch>epoch) epoch=sectors[i].epoch;valid++; } }
+    unsigned valid=0;for(unsigned i=0;i<STORE_SECTORS;i++) { uint8_t h[20];if(!flash_read_safe(base(i),h,20)) return 0;if(equal(h,"SEC7",4) && le32(h+12)==7 && le32(h+16)==crc32_update(0xffffffff,h+4,12) && le32(h+4)) { sectors[i].valid=1;sectors[i].epoch=le32(h+4);sectors[i].replaces=le32(h+8);if(sectors[i].epoch>epoch) epoch=sectors[i].epoch;valid++; } }
     for(unsigned i=0;i<STORE_SECTORS;i++) if(sectors[i].valid) for(unsigned j=0;j<STORE_SECTORS;j++) if(i!=j && sectors[j].valid && sectors[j].replaces==sectors[i].epoch) { sectors[i].valid=0;break; }
     unsigned newest=0;for(unsigned i=0;i<STORE_SECTORS;i++) if(sectors[i].valid) {
-        unsigned pos=SECTOR_HEADER;while(pos+16<=4096) { uint8_t h[16];if(!flash_read_safe(base(i)+pos,h,16)) return 0;if(all_ff(h,16)) break;if(!equal(h,"REC6",4)) { pos=4096;break; }if(!read_record(base(i)+pos,h)) return 0;
+        unsigned pos=SECTOR_HEADER;while(pos+16<=4096) { uint8_t h[16];if(!flash_read_safe(base(i)+pos,h,16)) return 0;if(all_ff(h,16)) break;if(!equal(h,"REC7",4)) { pos=4096;break; }if(!read_record(base(i)+pos,h)) return 0;
             unsigned n=h[4]|((unsigned)h[5]<<8),key=h[6],seq=le32(h+8);Index *e=&index_table[key];if(!e->address || seq>e->sequence || (seq==e->sequence && sectors[i].epoch>sectors[(e->address-STORE_BASE)/4096].epoch)) use_record(key,h[7],seq,base(i)+pos,n);pos+=record_size(n);platform_poll(); }
         sectors[i].end=pos;if(sectors[i].epoch>newest) { newest=sectors[i].epoch;active_sector=i; }
     }
@@ -184,3 +152,11 @@ int credential_delete(unsigned slot) { if(!credential_used(slot)) return 0;if(!a
 int credential_counter(uint32_t *counter) { if(counter_next==counter_limit) { uint32_t previous=state.sign_counter;if(previous>0xffffffffu-64) return 0;state.sign_counter=previous+64;if(!storage_commit()) return 0;counter_next=previous;counter_limit=state.sign_counter; }*counter=++counter_next;return 1; }
 
 unsigned credential_created(unsigned slot) { uint8_t b[4];return credential_used(slot) && flash_read_safe(index_table[slot].address+85,b,4)?le32(b):0; }
+
+/* Reconstruct a stable random state from the committed mutation generation.
+ * HMAC-DRBG uses a per-reset 384-bit seed and a domain-separated generation;
+ * GC preserves sequence numbers, so it does not invalidate a client cache. */
+int storage_credential_state(uint8_t out[16]) {
+    unsigned latest=0;for(unsigned i=0;i<FIDO_SLOTS;i++) if(index_table[i].address && index_table[i].sequence>latest) latest=index_table[i].sequence;
+    struct tc_hmac_prng_struct generator;uint8_t seed[48],context[24]="CTAP credStoreState";memcpy(seed,state.master_key,32);memcpy(seed+32,state.store_state,16);putle32(context+20,latest);int ok=storage_ok && tc_hmac_prng_init(&generator,context,sizeof(context)) && tc_hmac_prng_reseed(&generator,seed,sizeof(seed),0,0) && tc_hmac_prng_generate(out,16,&generator)==1;wipe(&generator,sizeof(generator));wipe(seed,sizeof(seed));wipe(context,sizeof(context));if(!ok) wipe(out,16);return ok;
+}

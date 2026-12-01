@@ -54,5 +54,5 @@ static uint32_t previous_tick,milliseconds,fractional;
 RAM uint32_t ticks(void) { uint32_t now=clock_time();fractional+=now-previous_tick;previous_tick=now;while(fractional>=16000) { fractional-=16000;milliseconds++; }return milliseconds; }
 RAM void platform_poll(void) { usb_poll_key(); }
 RAM void irq_handler(void) { reg_irq_src=reg_irq_src; }
-int main(void) { irq_disable();wd_stop();reg_dma_chn_en=reg_irq_mask=reg_rf_irq_mask=0;write_reg8(0xf02,RF_TRX_OFF);reg_tmr_ctrl16&=~(FLD_TMR2_EN|FLD_TMR2_MODE);reg_tmr2_capt=0;wd_set_interval_ms(2000,24000);wd_start();previous_tick=clock_time();usb_init_key();for(;;) { ticks();usb_poll_key(); } }
+int main(void) { irq_disable();wd_stop();reg_dma_chn_en=reg_irq_mask=reg_rf_irq_mask=0;write_reg8(0xf02,RF_TRX_OFF);reg_tmr_ctrl16&=~(FLD_TMR2_EN|FLD_TMR2_MODE);reg_tmr2_capt=0;wd_set_interval_ms(2000,24000);wd_start();previous_tick=clock_time();if(!hardware_secure_state()) { for(;;) {} }usb_init_key();for(;;) { ticks();usb_poll_key(); } }
 #endif

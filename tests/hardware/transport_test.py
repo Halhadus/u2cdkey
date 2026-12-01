@@ -7,6 +7,18 @@ from pathlib import Path
 from hid_transport import Hid
 from errors import exception_record,DiagnosticError
 class TransportTests(unittest.TestCase):
+    def test_cdc_crypto_timeout_is_bounded_and_restored_after_errors(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from cdc_rpc import CdcRpc
+        client=SimpleNamespace(timeout=4);program=Mock();observed=[]
+        def call(arg,data):observed.append(client.timeout);return {'return':0,'data':b'\0'*16}
+        program.call.side_effect=call;workspace=SimpleNamespace(c=client,program=lambda name:program);rpc=CdcRpc(workspace);rpc.call(0x40,b'x',timeout=45);self.assertEqual(observed,[30,45]);self.assertEqual(client.timeout,4);program.call.side_effect=TimeoutError('diagnostic timed out')
+        with self.assertRaises(TimeoutError):rpc.call(0x40,b'x')
+        self.assertEqual(client.timeout,4)
+        for data,timeout in ((b'x'*245,30),(b'',0),(b'',121)):
+            with self.assertRaises(AssertionError):rpc.call(0x40,data,timeout)
+        self.assertEqual(client.timeout,4)
     def test_init_timeout_closes_fd(self):
         with patch('hid_transport.os.open',return_value=123),patch('hid_transport.os.close') as close,patch.object(Hid,'call',side_effect=TimeoutError('INIT timeout')):
             with self.assertRaises(TimeoutError) as r:Hid('/dev/test')
@@ -28,4 +40,9 @@ class TransportTests(unittest.TestCase):
             except PermissionError as cause:raise DiagnosticError('hidraw_open','blocked',{'usb_seen':True}) from cause
         except DiagnosticError as error:
             record=exception_record(error);self.assertEqual(len(record['exception_chain']),2);self.assertEqual(record['exception_chain'][0]['stage'],'hidraw_open');self.assertTrue(record['exception_chain'][0]['details']['usb_seen'])
+class HidTimeoutTests(unittest.TestCase):
+    def test_crypto_update_uses_bounded_thirty_second_timeout(self):
+        from unittest.mock import Mock
+        from hid_transport import Hid
+        h=Hid.__new__(Hid);h.call=Mock(return_value=b'\0result');self.assertEqual(h.update(b'input'),b'result');h.call.assert_called_once_with(0x40,b'input',timeout=30)
 if __name__=='__main__':unittest.main(verbosity=2)

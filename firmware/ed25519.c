@@ -2,18 +2,19 @@
 #include "key.h"
 #include "monocypher.h"
 #include "monocypher-ed25519.h"
+
 #ifndef HOST_TEST
 #include "lib/include/pke/x25519.h"
 #include "ed_curve.h"
 void crypto_eddsa_scalarbase(uint8_t out[32],const uint8_t scalar[32]) {
     unsigned k[8],x[8],y[8];uint8_t expanded[64]={0},reduced[32];memcpy(expanded,scalar,32);crypto_eddsa_reduce(reduced,expanded);for(unsigned i=0;i<8;i++) k[i]=le32(reduced+4*i);wipe(expanded,64);wipe(reduced,32);
     edward_curve_t curve={255,c25519->p,c25519->p_h,c25519->p_n1,ed_d,ed_x,ed_y,c25519->n,c25519->n_h,c25519->n_n1,c25519->h};
-    int status=pke_ed25519_point_mul(&curve,k,ed_x,ed_y,x,y);if(status) { crypto_fault=1;wipe(out,32); }else { for(unsigned i=0;i<8;i++) putle32(out+4*i,y[i]);out[31]=(out[31]&127)|((x[0]&1)<<7); }wipe(k,32);wipe(x,32);wipe(y,32);platform_poll();
+    write_reg8(0x64,read_reg8(0x64)|0x84);write_reg8(0x61,read_reg8(0x61)&~0x84);int status=pke_ed25519_point_mul(&curve,k,ed_x,ed_y,x,y);if(status) { crypto_fault=1;wipe(out,32); }else { for(unsigned i=0;i<8;i++) putle32(out+4*i,y[i]);out[31]=(out[31]&127)|((x[0]&1)<<7); }wipe(k,32);wipe(x,32);wipe(y,32);if(!hardware_secure_state()) { crypto_fault=1;wipe(out,32); }platform_poll();
 }
 #endif
-int ed_public(const uint8_t seed[32],uint8_t q[32]) { uint8_t copy[32],key[64];memcpy(copy,seed,32);crypto_ed25519_key_pair(key,q,copy);wipe(key,64);return !crypto_fault; }
+int ed_public(const uint8_t seed[32],uint8_t q[32]) { uint8_t copy[32],key[64];memcpy(copy,seed,32);crypto_ed25519_key_pair(key,q,copy);wipe(key,64);wipe(copy,32);stack_clear_unused();if(crypto_fault) wipe(q,32);return !crypto_fault; }
 int ed_sign(const uint8_t seed[32],const void *message,unsigned n,uint8_t signature[64]) {
-    uint8_t copy[32],key[64],q[32],check[64];memcpy(copy,seed,32);crypto_ed25519_key_pair(key,q,copy);crypto_ed25519_sign(signature,key,message,n);crypto_ed25519_sign(check,key,message,n);int ok=!crypto_fault && equal(signature,check,64);if(!ok) wipe(signature,64);wipe(key,64);wipe(q,32);wipe(check,64);return ok;
+    uint8_t copy[32],key[64],q[32],check[64];memcpy(copy,seed,32);crypto_ed25519_key_pair(key,q,copy);crypto_ed25519_sign(signature,key,message,n);crypto_ed25519_sign(check,key,message,n);int ok=!crypto_fault && equal(signature,check,64);if(!ok) wipe(signature,64);wipe(key,64);wipe(q,32);wipe(copy,32);wipe(check,64);stack_clear_unused();return ok;
 }
 int credential_public(const Credential *c,uint8_t q[64]) { if(c->algorithm) { wipe(q,64);return ed_public(c->private_key,q); }return p256_public(c->private_key,q); }
 unsigned credential_sign(const Credential *c,const void *p,unsigned n,uint8_t signature[72]) { if(c->algorithm) return ed_sign(c->private_key,p,n,signature)?64:0;uint8_t h[32],raw[64];hash256(p,n,h);int ok=p256_sign(c->private_key,h,raw);unsigned len=ok?signature_der(raw,signature):0;wipe(h,32);wipe(raw,64);return len; }

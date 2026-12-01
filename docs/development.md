@@ -15,7 +15,7 @@ The build embeds the owner public key in the bootloader and maintenance agent. O
 | `root/` | Bootloader image, ELF, link map and disassembly |
 | `application/` | Authenticator image, ELF, link map and disassembly |
 | `maintenance/` | SRAM full-Flash update program and corresponding build files |
-| `bundle.bin` | Application padded to 61440 bytes |
+| `bundle.bin` | Application padded to 57344 bytes |
 | `manifest.json` | Release identifiers, source hashes, public key and image hashes |
 | `layout-report.json` | Flash/SRAM placement checks |
 | `capacity-report.json` | Code, stack and storage budgets |
@@ -24,7 +24,7 @@ The build embeds the owner public key in the bootloader and maintenance agent. O
 
 ## Versions
 
-`firmware/release.h` defines the semantic release (`VERSION`), USB version encoding (`FIRMWARE_VERSION`) and GetInfo build identifier (`CTAP_FIRMWARE_VERSION`). Increase the CTAP identifier for target firmware changes. CI checks it with `tools/check_version.py`.
+`firmware/release.h` defines the semantic release (`VERSION`), CTAPHID INIT firmware tuple (`FIRMWARE_VERSION`) and GetInfo build identifier (`CTAP_FIRMWARE_VERSION`). Increase the CTAP identifier for target firmware changes. CI checks it with `tools/check_version.py`.
 
 Signed update versions are separate positive integer counters. Application updates enforce a version/content floor. Full-Flash updates can install a different policy under owner authorization; see [updates](updates.md).
 
@@ -44,7 +44,11 @@ GitHub Actions runs both suites on pushes and pull requests. Receiver tests are 
 ## Source archive
 
 ```sh
-workspace/env/venv/bin/python tools/package.py --output u2cdkey-1.0.0.zip
+workspace/env/venv/bin/python tools/package.py
 ```
 
-The archive contains the committed source from `HEAD`.
+The archive contains the committed source from `HEAD` and is written to `workspace/packages/`, using the release version in its filename.
+
+## Test output
+
+Test reports, dumps, temporary images and run journals belong in the workspace. Commit test code and reusable hardware documentation, rather than individual run histories. Add measured behavior and its limits to [hardware capabilities](hardware.md).

@@ -69,6 +69,11 @@ class CtapTests(unittest.TestCase):
     def setUp(self):init(APP)
     def test_get_info(self):
         d=dec(t.ctap(4));self.assertEqual(d[1],['U2F_V2','FIDO_2_0','FIDO_2_1']);self.assertEqual(d[6],[2,1]);self.assertFalse(d[4]['clientPin']);self.assertGreaterEqual(d[20],22);self.assertEqual(d[11],4096)
+        self.assertEqual(d[26],['usb']);self.assertNotIn(24,d);self.assertEqual(registration()[2][2][37:53],d[3])
+    def test_p256_canonical_coordinates(self):
+        prime=0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff
+        for x,y,expected in ((1,1,1),(prime-1,prime-1,1),(prime,1,0),(1,prime,0),(prime+1,1,0),(0,0,0)):
+            self.assertEqual(APP.p256_point_canonical(x.to_bytes(32,'big')+y.to_bytes(32,'big')),expected)
     def test_registration_and_signature(self):
         cid,q,r=registration();self.assertFalse(r[2][32]&4);a,h=assertion(cid);v=dec(a);q.verify(v[3],v[2]+h,ec.ECDSA(hashes.SHA256()));APP.host_reboot();dec(assertion(cid)[0]);self.assertEqual(assertion(cid,rp='wrong.example')[0][0],0x2e)
     def test_pin_protocol_1(self):
@@ -143,6 +148,19 @@ class BootTests(unittest.TestCase):
         for offset in range(0,len(image),256):self.assertEqual(t.update(b'\2'+struct.pack('<I',offset)+image[offset:offset+256]),b'\0')
     def test_signed_update_boot_hash_and_tamper(self):
         self.assertEqual(self.begin(),b'\0');self.send();self.assertEqual(t.update(b'\3'),b'\0');self.assertEqual(BOOT.verified_boot(),1);BOOT.host_load(0x9000,b'\0',1);self.assertEqual(BOOT.verified_boot(),0)
+    def test_sector_buffer_arbitrary_chunks_and_bounded_program_calls(self):
+        self.assertEqual(self.begin(),b'\0');before=BOOT.host_program_count();offset=0;sizes=(1,253,256,57,255)
+        while offset<len(self.image):
+            size=min(sizes[offset%len(sizes)],len(self.image)-offset);self.assertEqual(t.update(b'\2'+struct.pack('<I',offset)+self.image[offset:offset+size]),b'\0');offset+=size
+            if offset<4096:self.assertEqual(flash(BOOT,0x9000,4096),b'\xff'*4096)
+        self.assertEqual(BOOT.host_program_count()-before,len(self.image)//4096);self.assertEqual(t.update(b'\3'),b'\0');self.assertEqual(flash(BOOT,0x9000,len(self.image)),self.image)
+    def test_partial_sector_reboot_discards_ram_and_preserves_signed_floor(self):
+        self.assertEqual(self.begin(3),b'\0');self.assertEqual(t.update(b'\2'+struct.pack('<I',0)+self.image[:256]),b'\0');BOOT.host_reboot();self.assertEqual(BOOT.verified_boot(),0);self.assertEqual(flash(BOOT,0x9000,4096),b'\xff'*4096);self.assertEqual(self.begin(2),b'\x27');self.assertEqual(self.begin(3),b'\0');self.send();self.assertEqual(t.update(b'\3'),b'\0')
+    def test_incompatible_shared_runtime_rejected_before_erase(self):
+        import sign
+        original=cbor2.loads(t.signed_manifest(self.key,self.image,1));payload=cbor2.loads(original[2]);before=flash(BOOT,0x7000,0x17000)
+        for key,value in ((7,1),(8,0x2900)):
+            altered=dict(payload);altered[key]=value;self.assertEqual(t.update(b'\1'+sign.cose_sign(self.key,altered)),b'\x27');self.assertEqual(flash(BOOT,0x7000,0x17000),before)
     def test_unsigned_and_wrong_key_no_erase(self):
         before=flash(BOOT,0x6000,0x18000);self.assertNotEqual(t.update(b'\1garbage'),b'\0');self.assertNotEqual(self.begin(key=ec.generate_private_key(ec.SECP256R1())),b'\0');self.assertEqual(flash(BOOT,0x6000,0x18000),before)
     def test_floor_survives_power_loss(self):

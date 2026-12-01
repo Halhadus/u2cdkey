@@ -12,6 +12,14 @@ def main():
     commands.insert(0,('installed-functional-workflow',[sys.executable,str(ROOT/'tests/test_functional_tools.py')]))
     commands.insert(0,('dense-credential-management-cooperative-work',[sys.executable,str(ROOT/'tests/test_cooperative_management.py')]))
     if args.host_only:commands=[x for x in commands if x[0] not in ("self-contained-first-install-bootstrap","target-layout","local-signing-and-installer-tools")]
+    commands.insert(0,('standard-pin-policy-reset-workflow',[sys.executable,str(ROOT/'tests/test_policy_tools.py')]))
+    commands.insert(0,('target-pke-domain-lifecycle',[sys.executable,str(ROOT/'tests/test_pke_lifecycle.py')]))
+    commands.insert(0,('software-p256-reference-vectors',[sys.executable,str(ROOT/'tests/test_sw_p256.py')]))
+    commands.insert(0,('encrypted-metadata-payment-pin-policy',[sys.executable,str(ROOT/'tests/test_metadata.py')]))
+    commands.insert(0,('target-entropy-lifecycle',[sys.executable,str(ROOT/'tests/test_entropy.py')]))
+    commands.insert(0,('flash-protection-transactions',[sys.executable,str(ROOT/'tests/test_flash_guards.py')]))
+    commands.insert(0,('pinned-sdk-function-sections',[sys.executable,str(ROOT/'tests/test_sdk_pm.py')]))
+    commands.insert(0,('hardware-register-hardening',[sys.executable,str(ROOT/'tests/test_hardware_hardening.py')]))
     commands.insert(0,("provisioning-policy",[sys.executable,str(ROOT/"tests/test_provision.py")]))
     for name,cmd in commands:
         print('Running',name,flush=True);env=dict(os.environ);env['UBSAN_OPTIONS']='halt_on_error=1:print_stacktrace=1'
@@ -20,6 +28,6 @@ def main():
         if status:break
     count=sum(isinstance(n,ast.FunctionDef) and n.name.startswith('test_') for f in (ROOT/'tests').glob('test_*.py') for n in ast.walk(ast.parse(f.read_text())))
     if args.host_only:count-=sum(isinstance(n,ast.FunctionDef) and n.name.startswith('test_') for n in ast.walk(ast.parse((ROOT/'tests/test_tools.py').read_text())))
-    meta=json.loads((BUILD/'manifest.json').read_text()) if not args.host_only else {};report={'source_tree_sha256':meta.get('source_tree_sha256'),'images_sha256':{k:v['sha256'] for k,v in meta.get('images',{}).items()},'timestamp_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'bundle_sha256':hashlib.sha256((BUILD/'bundle.bin').read_bytes()).hexdigest() if not args.host_only else None,'checks':results,'all_passed':len(results)==len(commands) and all(x['exit_code']==0 for x in results),'test_cases':count,'fuzz_inputs':100000,'sanitized_storage_replacement_cycles':500,'sanitized_storage_algorithms':['ES256','Ed25519'],'hardware_tests':'not run','ctap_certification':False,'crypto_host_substitution':'OpenSSL P-256; Monocypher software Edwards point; modeled Flash; target USB source with mocked registers','leak_sanitizer':'disabled under ptrace; ASan and UBSan enabled'}
+    meta=json.loads((BUILD/'manifest.json').read_text()) if not args.host_only else {};report={'source_tree_sha256':meta.get('source_tree_sha256'),'images_sha256':{k:v['sha256'] for k,v in meta.get('images',{}).items()},'timestamp_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'bundle_sha256':hashlib.sha256((BUILD/'bundle.bin').read_bytes()).hexdigest() if not args.host_only else None,'checks':results,'all_passed':len(results)==len(commands) and all(x['exit_code']==0 for x in results),'test_cases':count,'fuzz_inputs':100000,'sanitized_storage_replacement_cycles':500,'sanitized_storage_algorithms':['ES256','Ed25519'],'hardware_tests':'not run','ctap_certification':False,'crypto_host_substitution':'OpenSSL P-256 for protocol models; target PKE wrapper lifecycle with driver doubles; BearSSL i15 reference vectors; Monocypher Ed25519 under HOST_TEST; modeled Flash and USB registers','leak_sanitizer':'disabled under ptrace; ASan and UBSan enabled'}
     BUILD.mkdir(parents=True,exist_ok=True);(BUILD/('host-validation.json' if args.host_only else 'validation.json')).write_text(json.dumps(report,indent=2)+'\n');return 0 if report['all_passed'] else 1
 if __name__=='__main__':raise SystemExit(main())
