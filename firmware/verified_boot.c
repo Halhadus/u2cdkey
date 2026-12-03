@@ -5,14 +5,13 @@
 #include "delegation.inc"
 RAM int owner_key_enabled(void) { unsigned any=0;for(unsigned i=0;i<64;i++) any|=owner_public_key[i];return !!any; }
 static int parse_manifest(const uint8_t *p,unsigned n,uint8_t digest[32],unsigned *version,const uint8_t **body,unsigned *body_len,const uint8_t **sig) {
-    if(n>512) return 0;Cbor c={p,p+n,0,0,0};if(!cbor_read(&c) || c.type!=4 || c.size!=4) return 0;
-    if(!cbor_read(&c) || c.type!=2 || c.size!=3 || c.data[0]!=0xa1 || c.data[1]!=1 || c.data[2]!=0x26) return 0;
-    if(!cbor_read(&c) || c.type!=5 || c.size) return 0;
-    if(!cbor_read(&c) || c.type!=2) return 0;const uint8_t *payload=c.data;unsigned payload_len=c.size;
-    if(!cbor_read(&c) || c.type!=2 || c.size!=64 || c.p!=c.end) return 0;*sig=c.data;*body=payload;*body_len=payload_len;Cbor v;
+    const uint8_t *payload;unsigned payload_len;if(!cose_parts(p,n,&payload,&payload_len,sig)) return 0;*body=payload;*body_len=payload_len;Cbor v;
     if(!cbor_find(payload,payload_len,1,&v) || v.type || v.size!=1 || !cbor_find(payload,payload_len,2,&v) || v.type || !v.size) return 0;*version=v.size;
     if(!cbor_find(payload,payload_len,3,&v) || v.type || v.size!=APP_BASE || !cbor_find(payload,payload_len,4,&v) || v.type || v.size!=APP_SIZE || !cbor_find(payload,payload_len,5,&v) || v.type!=2 || v.size!=32) return 0;memcpy(digest,v.data,32);
-    if(APP_BASE==0x9000 && (!cbor_find(payload,payload_len,7,&v) || v.type || v.size!=2 || !cbor_find(payload,payload_len,8,&v) || v.type || v.size<32 || v.size>0x2800 || (v.size&255))) return 0;
+    if(APP_BASE==0x9000 && (!cbor_find(payload,payload_len,7,&v) || v.type || v.size!=3 || !cbor_find(payload,payload_len,8,&v) || v.type || v.size<32 || v.size>0x2800 || (v.size&255))) return 0;
+#ifdef U2C_COMMON_ROOT
+    extern const volatile uint8_t root_shared_id[32];if(!cbor_find(payload,payload_len,8,&v) || v.type || v.size!=512 || !cbor_find(payload,payload_len,9,&v) || v.type!=2 || v.size!=32 || !equal(v.data,(const void *)root_shared_id,32)) return 0;
+#endif
     return 1;
 }
 int manifest_digest(const uint8_t *p,unsigned n,uint8_t digest[32],unsigned *version) { const uint8_t *body,*sig;unsigned size;return parse_manifest(p,n,digest,version,&body,&size,&sig); }

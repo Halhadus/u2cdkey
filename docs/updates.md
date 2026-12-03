@@ -22,7 +22,7 @@ The lower-level commands are useful when the receiver is already in recovery:
 ./u2cdkey update app --signature workspace/packages/application-v2.cose --wait-recovery --write
 ```
 
-`sign --image /path/to/bundle.bin` and `update app --image /path/to/bundle.bin` select a prebuilt 57344-byte application bundle. Use the same image for signing and transfer.
+`sign --image /path/to/bundle.bin` and `update app --image /path/to/bundle.bin` select a prebuilt 53248-byte application bundle. Keep its matching build `manifest.json` beside the image when signing, and use the same image for transfer.
 
 ## Bootloader and full-Flash update
 
@@ -59,13 +59,13 @@ This operation removes resident and non-resident credentials: the empty store ge
 
 ## Layout and shared runtime
 
-Layout 6 uses a 28 KiB root and a 56 KiB application. The application calls ABI 2 PKE/HMAC/SHA-256 driver functions in root Flash; curve descriptors, operands, hash contexts, USB and authorization state belong to the caller. Application manifests include the required ABI and copied-SRAM bound. An incompatible application is rejected before erase. Update the root and application together in an owner-signed full image when changing this interface.
+Layout 8 uses a 28 KiB root, 52 KiB application and 32 KiB store. ABI 3 shares USB, Flash, power-management and stateless helper code together with PKE/HMAC/SHA-256 services. Protocol callbacks, authorization, PIN state and storage remain application-owned. Application manifests bind the ABI, 512-byte vector prefix and shared-build identity. An incompatible application is rejected before erase. Update the root and application together in an owner-signed full image when the shared services or their addresses change.
 
-Storage schema 7 adds the encrypted metadata state and PIN-policy fields. Preserve-state mode requires the same supported layout and schema; it does not migrate an older store. Use a clean `--replace-all` full image when moving from an incompatible installation.
+Storage schema 7 contains the encrypted metadata state and PIN-policy fields. Preserve-state mode requires the supported layout and schema. Use a clean `--replace-all` full image when replacing the layout.
 
 ## Owner/key/layout changes
 
-`tools/full_flash.py compose` and `pack` support custom full images. The current owner signs the replacement image; the image can contain a bootloader using a new trust key. Use `--replace-all` for a new layout, or provide a migration compatible with the existing store before using preserve-state mode.
+`tools/full_flash.py compose` and `pack` support custom full images. The current owner signs the replacement image; the image can contain a bootloader using a new trust key. Use `--replace-all` for a new layout.
 
 ## Delegated application signing
 

@@ -37,7 +37,13 @@ RAM int flash_write_safe(unsigned a,const void *p,unsigned n) {
 #ifdef DIAGNOSTIC_ROOT
     diagnostic_programs++;
 #endif
-    const uint8_t *v=p;uint8_t check[32];int ok=1;while(n && ok) { unsigned z=256-(a&255);if(z>n) z=n;flash_write_page(a,z,(uint8_t *)v);for(unsigned o=0;o<z;o+=32) { unsigned k=z-o;if(k>32) k=32;flash_read_page(a+o,k,check);for(unsigned j=0;j<k;j++) if(check[j]!=v[o+j]) ok=0; }a+=z;v+=z;n-=z;wd_clear(); }
+    const uint8_t *v=p;uint8_t check[32];int ok=1;while(n && ok) { unsigned z=256-(a&255);if(z>n) z=n;
+#ifdef U2C_TARGET_DRIVERS
+    flash_page_program(a,z,(uint8_t *)v);
+#else
+    flash_write_page(a,z,(uint8_t *)v);
+#endif
+    for(unsigned o=0;o<z;o+=32) { unsigned k=z-o;if(k>32) k=32;flash_read_page(a+o,k,check);for(unsigned j=0;j<k;j++) if(check[j]!=v[o+j]) ok=0; }a+=z;v+=z;n-=z;wd_clear(); }
     wipe(check,sizeof(check));if(flash_lock_mid1160c8(old)!=1) ok=0;return ok;
 }
 #endif

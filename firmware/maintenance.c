@@ -12,7 +12,7 @@ void session_reset(void) {}
 void ctap_reset_session(void) {}
 unsigned ctap_request(const uint8_t *p,unsigned n,uint8_t *out) { (void)p;(void)n;out[0]=1;return 1; }
 unsigned u2f_request(const uint8_t *p,unsigned n,uint8_t *out) { (void)p;(void)n;out[0]=0x6d;out[1]=0;return 2; }
-RAM void update_enter(void) {}
+void update_enter(void) {}
 static unsigned scheduled(unsigned step) { return step<24?step+8:step<31?step-23:0; }
 static int launch_authority(const FullManifest *m) {
     FullManifest issued;unsigned address;if(full_latest(&issued,&address)!=1 || !full_equal(m,&issued)) return 0;
@@ -27,7 +27,7 @@ static int store_hash(uint8_t out[32]) { uint8_t b[128];mbedtls_sha256_context s
 void maintenance_host_reset(void) { phase=hash_offset=position=progress=current=bound=0;wipe(&manifest,sizeof(manifest));wipe(sector,sizeof(sector));wipe(hashes,sizeof(hashes)); }
 void update_host_reset(void) { maintenance_host_reset(); }
 #endif
-RAM unsigned update_request(const uint8_t *p,unsigned n,uint8_t *out) {
+unsigned update_request(const uint8_t *p,unsigned n,uint8_t *out) {
     out[0]=2;if(!n) return 1;
     if(n==1 && p[0]==0) { out[0]=0;out[1]=4;out[2]=phase;out[3]=progress;putle32(out+4,position);putle32(out+8,0x20000);return 12; }
     if(p[0]==7 && n>1) { FullManifest m;if(!full_manifest(p+1,n-1,&m) || (!bound && !launch_authority(&m)) || (bound && !full_equal(&m,&manifest))) { out[0]=0x27;return 1; }if(!bound && m.preserve && !store_hash(state_hash)) { out[0]=0x7f;return 1; }manifest=m;bound=1;phase=1;hash_offset=progress=position=0;out[0]=0;return 1; }

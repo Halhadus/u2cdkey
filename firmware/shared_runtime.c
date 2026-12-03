@@ -15,3 +15,9 @@ static int hmac_init(void *c) { return tc_hmac_init(c); }
 static int hmac_update(void *c,const void *p,unsigned n) { return tc_hmac_update(c,p,n); }
 static int hmac_final(uint8_t *out,unsigned n,void *c) { return tc_hmac_final(out,n,c); }
 __attribute__((section(".shared_api"),used)) const SharedRuntime root_shared_runtime={SHARED_API_MAGIC,SHARED_API_VERSION,sizeof(SharedRuntime),SHARED_RAM_LIMIT,point_mul,point_verify,sign_raw,verify_raw,agree,edwards_mul,hmac_key,hmac_init,hmac_update,hmac_final,mbedtls_sha256_init,mbedtls_sha256_free,mbedtls_sha256_starts_ret,mbedtls_sha256_update_ret,mbedtls_sha256_finish_ret,mbedtls_sha256_ret};
+
+#ifdef U2C_COMMON_ROOT
+__attribute__((section(".shared_id"),used)) const volatile uint8_t root_shared_id[32]={0};
+#include "lib/include/pke/x25519.h"
+__attribute__((section(".shared_exports"),used)) void *const shared_curve_anchor=&c25519;
+#endif

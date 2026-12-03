@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Create owner keys locally and sign firmware manifests as COSE_Sign1 / ES256."""
-import argparse, getpass, hashlib, os
+import argparse, getpass, hashlib, os, json
 from pathlib import Path
 import cbor2
 from cryptography.hazmat.primitives import hashes, serialization
@@ -18,13 +18,14 @@ def cose_verify(data,key):
     return payload
 def delegation(data,root):
     cert=cose_verify(data,root)
-    if cert.get(1)!=1 or not 0<cert.get(2,0)<=0xffffffff or cert.get(4)!=0x9000 or cert.get(5)!=0xe000 or len(cert.get(3,b''))!=64:raise ValueError('Invalid delegation')
+    if cert.get(1)!=1 or not 0<cert.get(2,0)<=0xffffffff or cert.get(4)!=0x9000 or cert.get(5)!=0xd000 or len(cert.get(3,b''))!=64:raise ValueError('Invalid delegation')
     return ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(),b'\x04'+cert[3])
-def verify(data,image,public):
+def verify(data,image,public,shared_build_id=None):
     if len(data)>512:raise ValueError('Application authorization exceeds root manifest limit')
     obj=cbor2.loads(data);payload=cbor2.loads(obj[2]);signer=delegation(payload[6],public) if 6 in payload else public;payload=cose_verify(data,signer)
-    if payload.get(1)!=1 or not 0<payload.get(2,0)<=0xffffffff or payload.get(3)!=0x9000 or payload.get(4)!=0xe000 or len(image)!=0xe000 or payload.get(5)!=hashlib.sha256(image).digest():raise ValueError('Manifest/image mismatch')
-    if payload.get(7)!=2 or payload.get(8)!=(int.from_bytes(image[12:14],'little')*16) or not 32<=payload[8]<=0x2800:raise ValueError('Shared runtime ABI/prefix mismatch')
+    if payload.get(1)!=1 or not 0<payload.get(2,0)<=0xffffffff or payload.get(3)!=0x9000 or payload.get(4)!=0xd000 or len(image)!=0xd000 or payload.get(5)!=hashlib.sha256(image).digest():raise ValueError('Manifest/image mismatch')
+    if payload.get(7)!=3 or payload.get(8)!=(int.from_bytes(image[12:14],'little')*16) or payload[8]!=512:raise ValueError('Shared runtime ABI/prefix mismatch')
+    if not isinstance(payload.get(9),bytes) or len(payload[9])!=32 or shared_build_id is not None and payload[9]!=shared_build_id:raise ValueError('Shared build identity mismatch')
     return payload[2]
 
 def main():
@@ -46,22 +47,25 @@ def main():
     if a.cmd=='delegate':
         key=serialization.load_pem_private_key(a.key.read_bytes(),getpass.getpass('Offline owner key passphrase: ').encode());public=serialization.load_pem_public_key(a.public.read_bytes())
         if not isinstance(key.curve,ec.SECP256R1) or not isinstance(public.curve,ec.SECP256R1) or not 0<a.generation<=0xffffffff:raise ValueError('P-256 and positive generation required')
-        cert=cose_sign(key,{1:1,2:a.generation,3:public.public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)[1:],4:0x9000,5:0xe000});delegation(cert,key.public_key())
+        cert=cose_sign(key,{1:1,2:a.generation,3:public.public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)[1:],4:0x9000,5:0xd000});delegation(cert,key.public_key())
         with a.output.open('xb') as f:f.write(cert)
         print('Delegation generation',a.generation);return
     image=a.image.read_bytes()
     if a.cmd=='verify':
         key=serialization.load_pem_public_key(a.public.read_bytes());print('Verified version',verify(a.signature.read_bytes(),image,key));return
-    if len(image)!=0xe000 or not 0<a.version<=0xffffffff: raise ValueError('Wrong image length or version')
+    if len(image)!=0xd000 or not 0<a.version<=0xffffffff: raise ValueError('Wrong image length or version')
+    meta=json.loads((a.image.parent/'manifest.json').read_text());shared_id=bytes.fromhex(meta['shared_build_id'])
+    if not meta.get('common_runtime') or len(shared_id)!=32 or meta.get('bundle_sha256')!=hashlib.sha256(image).hexdigest():raise ValueError('Application build manifest does not match the image')
     key=serialization.load_pem_private_key(a.key.read_bytes(),getpass.getpass('Private signing key passphrase: ').encode())
     if not isinstance(key,ec.EllipticCurvePrivateKey) or not isinstance(key.curve,ec.SECP256R1): raise ValueError('Owner key must be P-256')
-    payload={1:1,2:a.version,3:0x9000,4:len(image),5:hashlib.sha256(image).digest(),7:2,8:int.from_bytes(image[12:14],"little")*16};root=key.public_key()
+    payload={1:1,2:a.version,3:0x9000,4:len(image),5:hashlib.sha256(image).digest(),7:3,8:int.from_bytes(image[12:14],"little")*16};root=key.public_key()
+    payload[9]=shared_id
     if a.certificate:
         if not a.root_public:raise ValueError('--root-public required with --certificate')
         root=serialization.load_pem_public_key(a.root_public.read_bytes());cert=a.certificate.read_bytes()
         if delegation(cert,root).public_numbers()!=key.public_key().public_numbers():raise ValueError('Delegated signer mismatch')
         payload[6]=cert
-    signature=cose_sign(key,payload);verify(signature,image,root)
+    signature=cose_sign(key,payload);verify(signature,image,root,shared_id)
     with a.output.open('xb') as f: f.write(signature)
     print('Signed firmware version',a.version)
 

@@ -2,14 +2,9 @@
 #include "key.h"
 #include "mbedtls/ccm.h"
 /* HKDF-SHA256 extract/expand (RFC5869), a single 32-byte output block. */
-static void derive(const char *label,const uint8_t *context,unsigned n,uint8_t out[32]) {
-    uint8_t salt[32]={0},prk[32],info[128];unsigned len=strlen(label);hmac256(salt,32,state.master_key,32,prk);memcpy(info,label,len);if(n) memcpy(info+len,context,n);info[len+n]=1;hmac256(prk,32,info,len+n+1,out);wipe(prk,32);wipe(info,sizeof(info));
-}
-static int envelope(int encrypt,const uint8_t rp[32],const uint8_t id[64],const uint8_t *input,uint8_t *output,uint8_t tag[16]) {
-    uint8_t key[32],aad[36];derive("U2C-v3-wrap",0,0,key);memcpy(aad,id,4);memcpy(aad+4,rp,32);mbedtls_ccm_context ctx;mbedtls_ccm_init(&ctx);int status=mbedtls_ccm_setkey(&ctx,MBEDTLS_CIPHER_ID_AES,key,256);
-    if(!status) status=encrypt?mbedtls_ccm_encrypt_and_tag(&ctx,32,id+4,12,aad,sizeof(aad),input,output,tag,16):mbedtls_ccm_auth_decrypt(&ctx,32,id+4,12,aad,sizeof(aad),input,output,tag,16);
-    mbedtls_ccm_free(&ctx);wipe(key,32);wipe(aad,sizeof(aad));return !status;
-}
+static void derive(const char *label,const uint8_t *context,unsigned n,uint8_t out[32]) { hkdf256(state.master_key,label,context,n,out); }
+static int envelope(int encrypt,const uint8_t rp[32],const uint8_t id[64],const uint8_t *input,uint8_t *output,uint8_t tag[16]) { uint8_t key[32];derive("U2C-v3-wrap",0,0,key);int ok=credential_ccm(encrypt,key,rp,id,input,output,tag);wipe(key,32);return ok; }
+
 void credential_secrets(Credential *c) {
     uint8_t info[48];memcpy(info,c->rp,32);memcpy(info+32,c->id+4,12);info[44]=c->id[2];
     if(c->has_hmac) { info[45]=0;derive("U2C-v3-hmac-secret",info,46,c->secret);info[45]=1;derive("U2C-v3-hmac-secret",info,46,c->secret+32); }else wipe(c->secret,64);
@@ -25,6 +20,6 @@ int credential_decode(const uint8_t *id,unsigned n,const uint8_t rp[32],Credenti
     memcpy(c->id,id,64);memcpy(c->private_key,d,32);memcpy(c->rp,rp,32);c->algorithm=!!(id[2]&8);c->has_payment=!!(id[2]&16);c->resident=id[2]&1;c->has_hmac=!!(id[2]&2);c->has_large=!!(id[2]&4);c->protection=id[3];c->used=1;credential_secrets(c);wipe(d,32);wipe(tag,16);return 1;
 }
 int credential_open(const uint8_t *id,unsigned n,const uint8_t rp[32],Credential *c) {
-    wipe(c,sizeof(*c));if(!credential_decode(id,n,rp,c)) return 0;
-    if(c->resident) { for(unsigned i=0;i<FIDO_SLOTS;i++) if(credential_used(i) && equal(credential_rp(i),rp,32)) { Credential stored;if(credential_read(i,&stored) && equal(stored.id,id,64)) { memcpy(c,&stored,sizeof(*c));wipe(&stored,sizeof(stored));return 1; }wipe(&stored,sizeof(stored)); }wipe(c,sizeof(*c));return 0; }return 1;
+    wipe(c,sizeof(*c));if(n!=64) return 0;if(!(id[2]&1)) return credential_decode(id,n,rp,c);
+    for(unsigned i=0;i<FIDO_SLOTS;i++) if(credential_used(i) && equal(credential_rp(i),rp,32) && credential_id_matches(i,id)) return credential_read(i,c);return 0;
 }

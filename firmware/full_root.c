@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later. Authenticate/stage a RAM-only full-Flash rewriter before replacing root. */
 #include "key.h"
 #include "mbedtls/sha256.h"
-RAM int root_stage_data(unsigned,const uint8_t *,unsigned,unsigned);
+int root_stage_data(unsigned,const uint8_t *,unsigned,unsigned);
 static FullManifest pending;
 static unsigned offset,receiving,pending_address;
 int full_pending(void) { FullManifest m;unsigned address;return full_latest(&m,&address)!=0; }

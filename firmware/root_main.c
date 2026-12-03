@@ -1,6 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "key.h"
 #include "calibration.h"
+#ifdef U2C_COMMON_ROOT
+#include "common_runtime.h"
+#define EARLY __attribute__((section(".root_ram"),noinline))
+#else
+#define EARLY RAM
+#endif
 extern unsigned char user_calib_freq_offset(user_calib_from_e,unsigned int);
 extern unsigned char user_calib_vdd_f(user_calib_from_e,unsigned int);
 void root_update_init(int valid);
@@ -15,10 +21,17 @@ unsigned diagnostic_root_data(void) { return diagnostic_initialized; }
 #endif
 int application_ready;unsigned boot_status;
 #include "flash/flash_mid1160c8.h"
+#ifdef U2C_COMMON_ROOT
+static uint32_t root_ticks(void) { uint32_t now=clock_time();fractional+=now-previous_tick;previous_tick=now;while(fractional>=16000) { fractional-=16000;milliseconds++; }return milliseconds; }
+static void root_channel(unsigned cid) { (void)cid; }
+static int root_reload(void) { return 1; }
+static const UsbCallbacks root_callbacks={root_ticks,session_reset,ctap_request,u2f_request,update_request,root_channel,root_reload,FIRMWARE_VERSION};
+#else
 RAM uint32_t ticks(void) { uint32_t now=clock_time();fractional+=now-previous_tick;previous_tick=now;while(fractional>=16000) { fractional-=16000;milliseconds++; }return milliseconds; }
 RAM void platform_poll(void) { if(application_ready) usb_poll_key();else wd_clear(); }
+#endif
 RAM void irq_handler(void) { reg_irq_src=reg_irq_src; }
-RAM int main(void) {
+EARLY int main(void) {
 #ifdef DIAGNOSTIC_ROOT
     diagnostic_startup_capture();trace_emit(0xb5);
 #endif
@@ -64,6 +77,9 @@ RAM int main(void) {
     unsigned mid=flash_read_mid();
 #ifdef DIAGNOSTIC_ROOT
     diagnostic_mid_snapshot(mid);trace_emit(0xef);
+#endif
+#ifdef U2C_COMMON_ROOT
+    usb_bind(&root_callbacks);
 #endif
     int hardware=chip==0x5563 && mid==0x1160c8 && hardware_secure_state();root_set_hardware_ok(hardware);
 #ifdef DIAGNOSTIC_ROOT

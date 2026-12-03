@@ -26,9 +26,9 @@ class MetadataTests(unittest.TestCase):
         for i in range(35):x.register(uid=bytes([i]),algorithm=-7)
         before=state()
         for i in range(160):self.lib.host_set_counter(i*64);self.assertEqual(self.lib.storage_commit(),1)
-        self.assertEqual(before,state());self.lib.host_reboot();self.assertEqual(before,state());snapshot=v.flash(self.lib,0x17000,0x7000)
+        self.assertEqual(before,state());self.lib.host_reboot();self.assertEqual(before,state());snapshot=v.flash(self.lib,0x16000,0x8000)
         for budget in (0,1,12,100,200,500,4095,4096,4500,7000,10000):
-            self.lib.host_budget(ctypes.c_long(-1));self.lib.host_load(0x17000,snapshot,len(snapshot));self.lib.host_reboot();self.lib.host_budget(ctypes.c_long(budget));self.lib.credential_delete(0);self.lib.host_reboot();self.assertTrue(self.lib.host_storage_ok());after=state();self.assertEqual(after==before,self.lib.credential_count()==35,budget);self.lib.host_reboot();self.assertEqual(after,state())
+            self.lib.host_budget(ctypes.c_long(-1));self.lib.host_load(0x16000,snapshot,len(snapshot));self.lib.host_reboot();self.lib.host_budget(ctypes.c_long(budget));self.lib.credential_delete(0);self.lib.host_reboot();self.assertTrue(self.lib.host_storage_ok());after=state();self.assertEqual(after==before,self.lib.credential_count()==35,budget);self.lib.host_reboot();self.assertEqual(after,state())
     def test_protocol_tokens_are_distinct_and_metadata_uses_selected_protocol(self):
         v.setpin();one,a=self.token_info(1);two,b=self.token_info(2);self.assertNotEqual(one,two);self.assertEqual(self.plain(a,one,25),self.plain(b,two,25));self.assertEqual(self.plain(a,one,30),self.plain(b,two,30))
     def test_payment_authenticated_handle_and_assertion(self):

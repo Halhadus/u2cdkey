@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later. B87 documented volatile controls and measured crypto operand banks. */
 #include "key.h"
+#ifndef U2C_COMMON_APP
 #if defined(HOST_TEST) && !defined(HARDWARE_MODEL)
 int hardware_harden(void) { return 1; }
 int hardware_crypto_clear(void) { return 1; }
@@ -48,12 +49,23 @@ int hardware_aes128(const uint8_t key[16],const uint8_t in[16],uint8_t out[16]) 
     while(!(reg_aes_ctrl&FLD_AES_CTRL_CODEC_FINISHED) && !clock_time_exceed(start,1000)) {}int ok=words==4 && (reg_aes_ctrl&FLD_AES_CTRL_CODEC_FINISHED);if(ok) for(unsigned i=0;i<4;i++) putle32(out+4*i,reg_aes_data);if(!hardware_crypto_clear()) ok=0;write_reg8(0x61,rst);write_reg8(0x64,clk);if(!ok) wipe(out,16);return ok;
 #endif
 }
+#if defined(U2C_COMMON_ROOT) && !defined(HOST_TEST)
+extern unsigned char _end_bss_[];
+unsigned shared_stack_floor=(unsigned)_end_bss_;
+#endif
 RAM void stack_clear_unused(void) {
 #if !defined(HOST_TEST) && !defined(DIAGNOSTIC_TRACE) && !defined(DIAG_RESIDENT) && !defined(U2C_DIAGNOSTIC)
-    extern unsigned char _end_bss_[];unsigned sp;__asm__ volatile("tmov %0,r13":"=r"(sp));if(sp>0x848000u || sp<0x840040u) return;for(volatile unsigned char *p=_end_bss_;(unsigned)p<sp-32;p++) *p=0;
+    extern unsigned char _end_bss_[];unsigned sp;__asm__ volatile("tmov %0,r13":"=r"(sp));if(sp>0x848000u || sp<0x840040u) return;
+#ifdef U2C_COMMON_ROOT
+    volatile unsigned char *bottom=(void *)shared_stack_floor;
+#else
+    volatile unsigned char *bottom=_end_bss_;
+#endif
+    for(volatile unsigned char *p=bottom;(unsigned)p<sp-32;p++) *p=0;
 #endif
 }
 
+#endif
 unsigned hardware_health(uint8_t *out) {
     unsigned fields[14]={0x48443255,1,
 #ifdef HOST_TEST

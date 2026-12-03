@@ -2,6 +2,9 @@
 #include "key.h"
 #include "usb_sim.h"
 #include <stdlib.h>
+#ifdef U2C_COMMON_ROOT
+#include "common_runtime.h"
+#endif
 uint8_t sim_ptr[8],sim_ctrl[8],sim_addr[8],sim_max;
 static uint8_t fifo[8][64],tx[8][64],tx_size[8],pending[8],ctrl_fifo[8],ctrl_tx[8];
 static unsigned cancel_cid,cancel_countdown;
@@ -23,7 +26,11 @@ int usbhw_is_ep_busy(unsigned ep) { return sim_ctrl[ep&7]&1; }
 void wd_clear(void) {}
 uint8_t usb_sim_read(unsigned ep) { ep&=7;if(sim_ptr[ep]>=64) abort();return fifo[ep][sim_ptr[ep]++]; }
 void usb_sim_write(unsigned ep,uint8_t v) { ep&=7;if(sim_ptr[ep]>=64) abort();fifo[ep][sim_ptr[ep]++]=v; }
-void sim_init(void) { memset(sim_ptr,0,8);memset(sim_ctrl,0,8);memset(pending,0,8);cancel_countdown=0;irq_source=ctrl_irq=eps_irq=0;usb_init_key(); }
+void sim_init(void) { memset(sim_ptr,0,8);memset(sim_ctrl,0,8);memset(pending,0,8);cancel_countdown=0;irq_source=ctrl_irq=eps_irq=0;
+#ifdef U2C_COMMON_ROOT
+    UsbCallbacks callbacks={ticks,session_reset,ctap_request,u2f_request,update_request,ctap_channel,storage_load,FIRMWARE_VERSION};usb_bind(&callbacks);
+#endif
+    usb_init_key(); }
 unsigned sim_setup(const uint8_t *p,uint8_t *out) { memcpy(ctrl_fifo,p,8);ctrl_irq|=FLD_CTRL_EP_IRQ_SETUP;usb_poll_key();memcpy(out,ctrl_tx,ctrl_len);return ctrl_ack==FLD_EP_DAT_STALL?0x100:ctrl_len; }
 unsigned sim_control_in(uint8_t *out) { ctrl_irq|=FLD_CTRL_EP_IRQ_DATA;usb_poll_key();memcpy(out,ctrl_tx,ctrl_len);return ctrl_ack==FLD_EP_DAT_STALL?0x100:ctrl_len; }
 int sim_out(unsigned ep,const uint8_t *p,unsigned n) { if((ep!=5 && ep!=6) || n>64 || !(sim_ctrl[ep]&1) || (eps_irq&BIT(ep))) return 0;memcpy(fifo[ep],p,n);sim_ptr[ep]=n;sim_ctrl[ep]=0;eps_irq|=BIT(ep);usb_poll_key();return 1; }

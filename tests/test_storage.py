@@ -14,7 +14,7 @@ import support as t
 import test_protocols as v
 LIB=None
 REPORT={}
-BASE=0x17000;SIZE=0x7000
+BASE=0x16000;SIZE=0x8000;JOURNAL_END=0x1c000
 
 def reg(uid=b'u',rp='example.com',resident=True,rich=False,lengths=None):
     extensions={'hmac-secret':True,'largeBlobKey':True,'credProtect':1,'credBlob':bytes(range(32))} if rich else None
@@ -175,9 +175,9 @@ class StorageTests(unittest.TestCase):
             self.assertTrue(LIB.host_storage_ok());self.assertEqual(LIB.credential_count(),0);self.assertEqual(LIB.storage_live_bytes(),492);self.assertEqual(reg(resident=False)[0],0)
     def test_hot_configuration_writes_rotate_cold_sectors(self):
         for i in range(50):self.assertEqual(reg(str(i).encode(),rich=True)[0],0)
-        initial=[LIB.host_erase_count(i) for i in range(23,28)]
+        sectors=list(range(BASE//4096,JOURNAL_END//4096));initial=[LIB.host_erase_count(i) for i in sectors]
         for i in range(2500):LIB.host_set_counter(i*64);self.assertEqual(LIB.storage_commit(),1)
-        counts=[LIB.host_erase_count(i)-initial[i-23] for i in range(23,28)];self.assertTrue(all(n>0 for n in counts),counts);LIB.host_reboot();self.assertEqual(LIB.credential_count(),50);REPORT['gc_erase_distribution_after_2500_configuration_changes']=counts
+        counts=[LIB.host_erase_count(i)-n for i,n in zip(sectors,initial)];self.assertEqual(len(counts),6);self.assertTrue(all(n>0 for n in counts),counts);LIB.host_reboot();self.assertEqual(LIB.credential_count(),50);REPORT['gc_erase_distribution_after_2500_configuration_changes']={'sector_addresses':[hex(i*4096) for i in sectors],'erase_counts':counts,'all_journal_sectors_exercised':True}
     def test_utf8_truncates_only_at_code_point_boundary(self):
         status,cid,result,_=reg(lengths=('İ'*32,'x'*63+'€','🙂'*16));self.assertEqual(status,0);v.setpin();tok=v.token(permissions=4,rp=None);r=t.decoded(v.management(tok,4,{1:hashlib.sha256(b'example.com').digest()}));self.assertEqual(r[6]['name'],'x'*63);self.assertEqual(r[6]['displayName'],'🙂'*16)
     def test_u2f_250_registrations_no_resident_slots(self):

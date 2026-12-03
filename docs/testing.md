@@ -17,6 +17,8 @@ workspace/env/venv/bin/python tools/ci.py --full
 
 Native tests compile the firmware C code with modeled Flash and peripherals. Protocol models use OpenSSL for P-256; a separate suite compiles the actual BearSSL backend and checks RFC 6979, ECDH and independent signatures. The receiver uses the SDK PKE driver; the software-backend suite is a separate reference test. Other test substitutions are recorded in the JSON report. The full suite needs the SDK/compiler and downloads them through the setup code if absent.
 
+Shared-runtime regressions check manifest ABI/build-identity binding, USB callbacks and CBOR helpers. Differential tests compare credential CCM and HKDF with independent host implementations; the full suite also checks shared SRAM boundaries, imported addresses and store reset coverage.
+
 For a build using the configured owner key, `./u2cdkey test offline --rebuild` runs the complete suite against `build/firmware/` and rebuilds its preinstall programs.
 
 ## Installed receiver
@@ -84,7 +86,7 @@ The suite tests forced PIN changes, weak-pattern/reuse rejection, policy persist
 
 ## Extended Lab checks
 
-The extended checks cover the production peripheral policy, returned-stack clearing, AES-128 known-answer/cleanup, factory shadow and read-only Flash capability checks, SDK PKE operations and the ABI 2 XIP driver table. Public vectors are verified with an independent host implementation.
+The extended checks cover the production peripheral policy, returned-stack clearing, AES-128 known-answer/cleanup, factory shadow and read-only Flash capability checks, SDK PKE operations and the ABI 3 XIP driver table. Public vectors are verified with an independent host implementation.
 
 Bounded deep-sleep and 32 KiB retention probes return to the canonical Lab image. A complete Flash/status restore is checked at the end. These probes do not install the production root. The installed root, signed application/full-image update and final application must also be checked after installation; see [updates](updates.md).
 

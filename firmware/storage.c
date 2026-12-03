@@ -74,12 +74,11 @@ static int append(unsigned key,unsigned kind,const void *payload,unsigned n) {
     if(source==NO_KEY) { storage_full=1;return 0; }return collect(spare,source,key,kind,payload,n);
 }
 static int core_valid(void) { return state.fido_pin_set<=1 && state.fido_retries<=8 && state.always_uv<=1 && state.min_pin>=4 && state.min_pin<=63 && state.pin_len<=63 && state.force_change<=1 && state.metadata_protocol>=1 && state.metadata_protocol<=2 && state.pin_complexity<=1 && state.min_rp_count<=8 && state.large_len<=LARGE_BLOB_SIZE; }
-static void core_encode(uint8_t b[CORE_SIZE]) {
-    memcpy(b,state.serial,8);memcpy(b+8,state.fido_pin,16);b[24]=state.fido_pin_set;b[25]=state.fido_retries;b[26]=state.always_uv;b[27]=state.min_pin;b[28]=state.pin_len;b[29]=state.force_change;memcpy(b+30,state.min_rps,256);b[286]=state.min_rp_count;b[287]=state.pin_complexity|((state.metadata_protocol-1)<<1);putle32(b+288,state.sign_counter);memcpy(b+292,state.master_key,32);memcpy(b+324,state.persistent_tokens,64);memcpy(b+388,state.device_id,16);memcpy(b+404,state.store_state,16);
-}
+typedef char core_layout_check[(offsetof(KeyState,min_rp_count)==286 && offsetof(KeyState,sign_counter)==288 && offsetof(KeyState,master_key)==292 && offsetof(KeyState,persistent_tokens)==324 && offsetof(KeyState,device_id)==388 && offsetof(KeyState,store_state)==404 && offsetof(KeyState,pin_complexity)==420)?1:-1];
+static void core_encode(uint8_t b[CORE_SIZE]) { memcpy(b,&state,287);b[287]=state.pin_complexity|((state.metadata_protocol-1)<<1);putle32(b+288,state.sign_counter);memcpy(b+292,state.master_key,128); }
 static int core_decode(void) {
-    uint8_t b[CORE_SIZE];if(index_table[KEY_CONFIG].kind || index_table[KEY_CONFIG].length!=CORE_SIZE || !flash_read_safe(index_table[KEY_CONFIG].address+16,b,CORE_SIZE)) return 0;
-    memcpy(state.serial,b,8);memcpy(state.fido_pin,b+8,16);state.fido_pin_set=b[24];state.fido_retries=b[25];state.always_uv=b[26];state.min_pin=b[27];state.pin_len=b[28];state.force_change=b[29];memcpy(state.min_rps,b+30,256);state.min_rp_count=b[286];state.sign_counter=le32(b+288);memcpy(state.master_key,b+292,32);memcpy(state.persistent_tokens,b+324,64);if(b[287]>3) return 0;state.pin_complexity=b[287]&1;state.metadata_protocol=1+(b[287]>>1);memcpy(state.device_id,b+388,16);memcpy(state.store_state,b+404,16);wipe(b,sizeof(b));return 1;
+    uint8_t b[CORE_SIZE];if(index_table[KEY_CONFIG].kind || index_table[KEY_CONFIG].length!=CORE_SIZE || !flash_read_safe(index_table[KEY_CONFIG].address+16,b,CORE_SIZE) || b[287]>3) return 0;
+    memcpy(&state,b,287);state.pin_complexity=b[287]&1;state.metadata_protocol=1+(b[287]>>1);state.sign_counter=le32(b+288);memcpy(state.master_key,b+292,128);wipe(b,sizeof(b));return 1;
 }
 static void empty_blob(void) { uint8_t h[32];state.large_len=17;state.large_blob[0]=0x80;hash256(state.large_blob,1,h);memcpy(state.large_blob+1,h,16);wipe(h,32); }
 static int defaults(void) { wipe(&state,sizeof(state));state.fido_retries=8;state.min_pin=4;state.metadata_protocol=2;empty_blob();return random_bytes(state.serial,8) && random_bytes(state.master_key,32) && random_bytes(state.persistent_tokens,64) && random_bytes(state.device_id,16) && random_bytes(state.store_state,16); }

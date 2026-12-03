@@ -19,5 +19,5 @@ def build():
         elf=out/'firmware.elf';subprocess.run([str(TC/'tc32-elf-ld'),'-N','--gc-sections','-T',str(script),'-Map',str(out/'link.map'),*objects,str(base/'lib/libdriver.a'),'-o',str(elf)],check=True);raw=out/'image.bin';subprocess.run([str(TC/'tc32-elf-objcopy'),'-O','binary','--gap-fill','0xff',str(elf),str(raw)],check=True)
         with (out/'firmware.lst').open('w') as f:subprocess.run([str(TC/'tc32-elf-objdump'),'-x','-d',str(elf)],stdout=f,check=True)
     image=raw.read_bytes();assert len(image)==0x4fd0
-    (out/'manifest.json').write_text(json.dumps({'image_base':0x18000,'api_address':0x1cf80,'abi':2,'size':len(image),'sha256':hashlib.sha256(image).hexdigest(),'source_tree_sha256':source_digest(),'mutable_static_bytes':12,'shared_scratch_address':0x846ff0,'unsigned_diagnostic':True},indent=2)+'\n')
+    (out/'manifest.json').write_text(json.dumps({'image_base':0x18000,'api_address':0x1cf80,'abi':3,'size':len(image),'sha256':hashlib.sha256(image).hexdigest(),'source_tree_sha256':source_digest(),'mutable_static_bytes':12,'shared_scratch_address':0x846ff0,'unsigned_diagnostic':True},indent=2)+'\n')
 if __name__=='__main__':build()

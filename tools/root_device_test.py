@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Reject unauthorized manifests on the installed root; never supply a valid update authorization."""
 from build import release_version
-import argparse,datetime,hashlib,struct
+import argparse,datetime,hashlib,struct,json
 from pathlib import Path
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from sign import cose_sign
+from config import BUILD
 from update import wait_root
 from workspace import write_json
 
@@ -22,7 +23,8 @@ def main():
             write_json(a.output,report)
         d,before=wait_root(a.device,observe=observe);report['root_info_before']=before.hex()
         if len(before)!=27 or before[:2]!=b'\2\1' or not struct.unpack_from('<I',before,23)[0] or struct.unpack_from('<I',before,11)[0]:raise AssertionError('Root with owner-enabled bootable app and no update in progress required')
-        report['checks']['owner_verified_bootable']={'passed':True,'status':before.hex()};payload={1:1,2:1,3:0x9000,4:0xe000,5:hashlib.sha256(b'unsigned-test').digest()}
+        if struct.unpack_from('<II',before,3)!=(0x9000,0xd000):raise AssertionError('Application partition boundary mismatch')
+        report['checks']['owner_verified_bootable']={'passed':True,'status':before.hex(),'application_bytes':0xd000};meta=json.loads((BUILD/'manifest.json').read_text());image=(BUILD/'bundle.bin').read_bytes();payload={1:1,2:0xfffffffe,3:0x9000,4:0xd000,5:hashlib.sha256(image).digest(),7:3,8:512,9:bytes.fromhex(meta['shared_build_id'])}
         tests=[('unsigned',b'\1'+bytes(100)),('wrong_owner',b'\1'+cose_sign(wrong,payload)),('wrong_scope',b'\1'+cose_sign(wrong,{**payload,3:0})),('unsigned_full_flash',b'\7'+bytes(100))]
         for name,request in tests:
             answer=d.call(0x40,request)

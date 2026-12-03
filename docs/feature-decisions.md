@@ -25,7 +25,7 @@ The implemented feature matrix is in [README](../README.md). This catalog record
 | SDK PKE driver | P-256 ECDSA/ECDH and Edwards scalar-base operations use the SDK accelerator driver. Each entry enables its domain and clears operands at completion; generated signatures are checked. |
 | PIN complexity and policy URL | Standard configuration, Unicode repeated/sequential pattern rejection, force-change, policy metadata and RP-limited extension disclosure; disabled by default. |
 | encIdentifier / encCredStoreState | Encrypted identifier/store-state fields, separate persistent tokens and transactional generation tracking are implemented. Autofill depends on the platform client. |
-| Cross-image driver ABI | ABI 2 shares SDK PKE/SHA-256 driver entry points. USB and mutable authorization/storage state remain image-local. Application manifests bind the ABI and prefix before erase. |
+| Cross-image driver ABI | ABI 3 shares USB, Flash, power-management and SDK PKE/HMAC/SHA-256 code. Protocol callbacks, PIN state and storage remain application-owned. Application manifests bind the ABI, vector prefix and shared-build identity before erase. |
 | General AES DMA API | Bounded Lab AES-DMA checks remain available. Production metadata uses a bounded AES-128 operation with software cross-check; there is no raw DMA command in the authenticator. |
 | Deep-sleep/retention diagnostics | Bounded deep-sleep/32 KiB retention probes are included. Normal USB operation uses suspend/core wake and a 5 ms timer fallback. |
 | thirdPartyPayment | Authenticated flags for resident/non-resident credentials, assertion results and Credential Management. |

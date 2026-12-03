@@ -34,7 +34,7 @@ def inspect_device(port=None,device=None):
         try:
             if vendor or cdc:raise RuntimeError('Multiple receiver modes detected')
             status=hid.update(b'\0')
-            if len(status)==27 and status[0]==2 and struct.unpack_from('<II',status,3)==(0x9000,0xe000):return {'mode':'key-root','owner_enabled':bool(status[1]),'bootable':bool(int.from_bytes(status[23:27],'little'))}
+            if len(status)==27 and status[0]==2 and struct.unpack_from('<II',status,3)==(0x9000,0xd000):return {'mode':'key-root','owner_enabled':bool(status[1]),'bootable':bool(int.from_bytes(status[23:27],'little'))}
             if len(status)==11 and status[0]==2:
                 transport=object.__new__(Transport);transport.hid=hid;info=Ctap2(transport).get_info()
                 if info.aaguid==AAGUID and 'FIDO_2_1' in info.versions:return {'mode':'key-app','firmware_version':info.firmware_version,'pin_set':info.options.get('clientPin',False)}

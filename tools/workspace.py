@@ -72,7 +72,7 @@ def candidate_binding():
     from build import source_digest
     meta=json.loads((BUILD/'manifest.json').read_text())
     if meta['source_tree_sha256']!=source_digest():raise ValueError('Current source differs from built candidate')
-    files=[p for folder in ('firmware','third_party/mbedtls','third_party/tinycrypt','third_party/monocypher','third_party/bearssl') for p in (ROOT/folder).rglob('*') if p.is_file()]+[ROOT/'tools'/name for name in ('build.py','sdk_pm.py','config.py')];HW_BUILD.mkdir(parents=True,exist_ok=True);write_json(HW_BUILD/'candidate-manifest.json',meta);write_json(HW_BUILD/'candidate-sources.json',{p.relative_to(ROOT).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(files)})
+    files=[p for folder in ('firmware','third_party/mbedtls','third_party/tinycrypt','third_party/monocypher','third_party/bearssl') for p in (ROOT/folder).rglob('*') if p.is_file()]+[ROOT/'tools'/name for name in ('build.py','sdk_pm.py','config.py','optimization.py')];HW_BUILD.mkdir(parents=True,exist_ok=True);write_json(HW_BUILD/'candidate-manifest.json',meta);write_json(HW_BUILD/'candidate-sources.json',{p.relative_to(ROOT).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(files)})
 def lab_assets():
     folder=WORKSPACE/'build/lab/standalone'
     if not (folder/'application.bin').exists():run(ROOT/'tests/hardware/vendor/lab/standalone/build.py','--output',folder)

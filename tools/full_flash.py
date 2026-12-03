@@ -20,7 +20,7 @@ def load_package(path,public):
         image=z.read('flash.bin');agent=z.read('agent.bin');manifest=z.read('manifest.cose');table=z.read('sectors.sha256')
     m=cose_verify(manifest,public)
     if m.get(1) not in (2,3) or not 0<m.get(2,0)<=0xffffffff or m.get(3)!=0 or m.get(4)!=0x20000 or len(image)!=0x20000 or not valid_agent(agent) or m.get(7)!=len(agent) or m.get(5)!=digest(image) or m.get(6)!=digest(agent) or m.get(8)!=digest(table) or table!=sector_hashes(image):raise ValueError('Full-Flash signature/scope/hash mismatch')
-    if m[1]==3 and (m.get(9)!=0x17000 or m.get(10)!=0x7000 or m.get(11)!=7 or image[0x17000:0x1e000]!=b'\xff'*0x7000):raise ValueError('Unsupported preserve-state scope/template')
+    if m[1]==3 and (m.get(9)!=0x16000 or m.get(10)!=0x8000 or m.get(11)!=7 or image[0x16000:0x1e000]!=b'\xff'*0x8000):raise ValueError('Unsupported preserve-state scope/template')
     return manifest,agent,image,table,m
 
 def attach(path,protocol,wait):
@@ -59,11 +59,12 @@ def main():
     a=p.parse_args()
     if a.command=='compose':
         from sign import verify
-        public=serialization.load_pem_public_key(a.public.read_bytes());bundle=(a.build/'bundle.bin').read_bytes();sig=a.signature.read_bytes();verify(sig,bundle,public);root=(a.build/'root/image.bin').read_bytes();meta=json.loads((a.build/'manifest.json').read_text());raw=public.public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)[1:]
+        public=serialization.load_pem_public_key(a.public.read_bytes());bundle=(a.build/'bundle.bin').read_bytes();sig=a.signature.read_bytes();root=(a.build/'root/image.bin').read_bytes();meta=json.loads((a.build/'manifest.json').read_text());raw=public.public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)[1:]
+        verify(sig,bundle,public,bytes.fromhex(meta['shared_build_id']))
         if len(root)>0x7000 or digest(root).hex()!=meta['images']['root']['sha256'] or meta['owner_public_key']!=raw.hex():raise ValueError('Root build/key mismatch')
         base=a.base_dump.read_bytes()
         if len(base)!=0x20000:raise ValueError('Same-unit full backup required')
-        image=bytearray(b'\xff'*0x20000);image[:len(root)]=root;image[0x7000:0x7008]=b'SIG2'+struct.pack('<I',len(sig));image[0x7008:0x7008+len(sig)]=sig;image[0x9000:0x17000]=bundle;image[0x1e000:]=base[0x1e000:]
+        image=bytearray(b'\xff'*0x20000);image[:len(root)]=root;image[0x7000:0x7008]=b'SIG2'+struct.pack('<I',len(sig));image[0x7008:0x7008+len(sig)]=sig;image[0x9000:0x9000+len(bundle)]=bundle;image[0x1e000:]=base[0x1e000:]
         with a.output.open('xb') as f:f.write(image)
         a.output.chmod(0o600);print('Composed bootloader, application and empty authenticator store; copied device calibration.');return
     if a.command=='pack':
@@ -72,8 +73,8 @@ def main():
         if not valid_agent(agent):raise ValueError('Expected the built SRAM maintenance agent')
         key=serialization.load_pem_private_key(a.key.read_bytes(),getpass.getpass('Current offline owner passphrase: ').encode());table=sector_hashes(image);payload={1:3 if a.preserve_state else 2,2:a.version,3:0,4:len(image),5:digest(image),6:digest(agent),7:len(agent),8:digest(table)}
         if a.preserve_state:
-            if image[0x17000:0x1e000]!=b'\xff'*0x7000:raise ValueError('Preserve-state requires an FF template store; no secret state export is used')
-            payload.update({9:0x17000,10:0x7000,11:7})
+            if image[0x16000:0x1e000]!=b'\xff'*0x8000:raise ValueError('Preserve-state requires an FF template store; no secret state export is used')
+            payload.update({9:0x16000,10:0x8000,11:7})
         manifest=cose_sign(key,payload)
         with zipfile.ZipFile(a.output,'x',zipfile.ZIP_DEFLATED) as z:
             for name,data in [('agent.bin',agent),('flash.bin',image),('manifest.cose',manifest),('sectors.sha256',table)]:z.writestr(name,data)

@@ -12,6 +12,6 @@ def version(text):
     return int(m[1],16)
 if base:
     if not re.fullmatch('[0-9a-fA-F]{40,64}',base):raise ValueError('Base must be a complete commit SHA')
-    changed=git('diff','--name-only',base,'HEAD').splitlines();target=[x for x in changed if x.startswith(('firmware/','third_party/')) or x in ('tools/build.py','tools/sdk_pm.py','tools/config.py')]
+    changed=git('diff','--name-only',base,'HEAD').splitlines();target=[x for x in changed if x.startswith(('firmware/','third_party/')) or x in ('tools/build.py','tools/sdk_pm.py','tools/config.py','tools/optimization.py')]
     if target and version(git('show','HEAD:firmware/release.h'))<=version(git('show',base+':firmware/release.h')):raise SystemExit('Increase CTAP_FIRMWARE_VERSION for target changes; signed update counters are separate.')
 print('Firmware version policy passed')

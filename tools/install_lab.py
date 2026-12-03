@@ -15,12 +15,13 @@ def main():
     if len(backup)!=0x20000 or backup_meta.get('target')!='dongle' or backup_meta.get('sha256')!=hashlib.sha256(backup).hexdigest():raise ValueError('Full backup metadata mismatch')
     if not a.signature or not a.public:raise ValueError('--signature and --public required')
     from cryptography.hazmat.primitives import serialization
-    bundle=a.application.read_bytes();signature=a.signature.read_bytes();public=serialization.load_pem_public_key(a.public.read_bytes());verify(signature,bundle,public)
+    bundle=a.application.read_bytes();signature=a.signature.read_bytes();public=serialization.load_pem_public_key(a.public.read_bytes())
     output_root=a.application.parent;meta=json.loads((output_root/'manifest.json').read_text());owner=public.public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)[1:]
+    verify(signature,bundle,public,bytes.fromhex(meta['shared_build_id']))
     if meta['owner_public_key']!=owner.hex() or meta['bundle_sha256']!=hashlib.sha256(bundle).hexdigest():raise ValueError('Build/key mismatch')
     root_image=(output_root/'root/image.bin').read_bytes()
     if len(root_image)>0x7000 or hashlib.sha256(root_image).hexdigest()!=meta['images']['root']['sha256']:raise ValueError('Root image mismatch')
-    image=bytearray(b'\xff'*0x1e000);image[:len(root_image)]=root_image;image[0x7000:0x7008]=b'SIG2'+struct.pack('<I',len(signature));image[0x7008:0x7008+len(signature)]=signature;image[0x9000:0x17000]=bundle
+    image=bytearray(b'\xff'*0x1e000);image[:len(root_image)]=root_image;image[0x7000:0x7008]=b'SIG2'+struct.pack('<I',len(signature));image[0x7008:0x7008+len(signature)]=signature;image[0x9000:0x9000+len(bundle)]=bundle
     print('Replace OEM root 0x00000..0x07000. Preserve calibration/unit 0x1e000..0x20000. Erase previous credentials.')
     print('Initial installation power loss or an unverified handoff can make USB recovery unavailable.')
     print('Root SHA256',hashlib.sha256(root_image).hexdigest())

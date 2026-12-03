@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later. Offline-owner COSE/ES256 authorization. */
 #include "key.h"
-int full_equal(const FullManifest *a,const FullManifest *b) { return a->version==b->version && a->agent_size==b->agent_size && a->preserve==b->preserve && equal(a->image,b->image,32) && equal(a->agent,b->agent,32) && equal(a->sectors,b->sectors,32); }
+typedef char full_layout[(sizeof(FullManifest)==108 && offsetof(FullManifest,image)==12)?1:-1];
+int full_equal(const FullManifest *a,const FullManifest *b) { return equal(a,b,sizeof(*a)); }
 int full_manifest(const uint8_t *p,unsigned n,FullManifest *out) {
     const uint8_t *body,*sig;unsigned size;Cbor v;FullManifest m;if(!owner_key_enabled() || !cose_parts(p,n,&body,&size,&sig) || !cose_verify(body,size,sig,owner_public_key)) return 0;
     if(!cbor_find(body,size,1,&v) || v.type || (v.size!=2 && v.size!=3)) return 0;m.preserve=v.size==3;

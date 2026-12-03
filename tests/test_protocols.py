@@ -116,9 +116,9 @@ class CtapTests(unittest.TestCase):
     def test_authorization_consumed_after_presence(self):
         setpin();tok=token();cid,_,_=registration(tok=tok);self.assertEqual(assertion(cid,tok)[0][0],0x33);tok=token();dec(assertion(cid,tok)[0]);self.assertEqual(assertion(cid,tok)[0][0],0x33)
     def test_counter_lease_reduces_flash_writes_and_survives_reboot(self):
-        cid,_,_=registration();first=dec(assertion(cid)[0]);before=flash(APP,0x17000,0x7000);second=dec(assertion(cid)[0]);self.assertEqual(flash(APP,0x17000,0x7000),before);a=int.from_bytes(first[2][33:37],'big');b=int.from_bytes(second[2][33:37],'big');self.assertGreater(b,a);APP.host_reboot();third=dec(assertion(cid)[0]);self.assertGreater(int.from_bytes(third[2][33:37],'big'),b)
+        cid,_,_=registration();first=dec(assertion(cid)[0]);before=flash(APP,0x16000,0x8000);second=dec(assertion(cid)[0]);self.assertEqual(flash(APP,0x16000,0x8000),before);a=int.from_bytes(first[2][33:37],'big');b=int.from_bytes(second[2][33:37],'big');self.assertGreater(b,a);APP.host_reboot();third=dec(assertion(cid)[0]);self.assertGreater(int.from_bytes(third[2][33:37],'big'),b)
     def test_reset_window(self):
-        registration();APP.host_advance(10001);self.assertEqual(t.ctap(7)[0],0x30);APP.host_reboot();dec(t.ctap(7));self.assertEqual(dec(t.ctap(4))[20],23)
+        available=dec(t.ctap(4))[20];registration();APP.host_advance(10001);self.assertEqual(t.ctap(7)[0],0x30);APP.host_reboot();dec(t.ctap(7));self.assertEqual(dec(t.ctap(4))[20],available)
     def test_reset_window_cannot_reopen_when_uptime_wraps(self):
         registration();APP.host_advance(10001);APP.host_advance(0xffffffff-10001);APP.host_advance(2);self.assertEqual(t.ctap(7)[0],0x30);APP.host_reboot();dec(t.ctap(7))
     def test_expired_pin_tokens_cannot_revive_after_idle_uptime_wrap(self):
@@ -172,7 +172,7 @@ class BootTests(unittest.TestCase):
     def test_signed_bad_header_stays_recovery(self):
         image=bytearray(self.image);image[8]=0;self.assertEqual(self.begin(image=bytes(image)),b'\0');self.send(image);self.assertEqual(t.update(b'\3'),b'\x3d');self.assertEqual(BOOT.verified_boot(),0)
     def test_protected_ranges_preserved(self):
-        BOOT.host_load(0,b'root',4);BOOT.host_load(0x17000,b'state',5);BOOT.host_load(0x1e000,b'calibration',11);self.begin();self.send();t.update(b'\3');self.assertEqual(flash(BOOT,0,4),b'root');self.assertEqual(flash(BOOT,0x17000,5),b'state');self.assertEqual(flash(BOOT,0x1e000,11),b'calibration')
+        BOOT.host_load(0,b'root',4);BOOT.host_load(0x16000,b'state',5);BOOT.host_load(0x1e000,b'calibration',11);self.begin();self.send();t.update(b'\3');self.assertEqual(flash(BOOT,0,4),b'root');self.assertEqual(flash(BOOT,0x16000,5),b'state');self.assertEqual(flash(BOOT,0x1e000,11),b'calibration')
     def test_manifest_power_cuts_preserve_floor(self):
         self.begin(2);self.send();t.update(b'\3')
         for budget in (0,1,4095,4096,4110,4200,4500,10000,40000):

@@ -33,8 +33,9 @@ int cbor_text_find(const uint8_t *p,unsigned n,const char *key,Cbor *v) { return
 static void byte(Writer *w,unsigned b) { if(w->p>=w->end) w->bad=1;else *w->p++=b; }
 void cb_head(Writer *w,unsigned t,unsigned n) { if(n<24) byte(w,(t<<5)|n);else if(n<256) { byte(w,(t<<5)|24);byte(w,n); }else if(n<65536) { byte(w,(t<<5)|25);byte(w,n>>8);byte(w,n); }else { byte(w,(t<<5)|26);for(int i=3;i>=0;i--) byte(w,n>>(8*i)); } }
 void cb_int(Writer *w,int n) { cb_head(w,n<0?1:0,n<0?-1-n:n); }
-void cb_bytes(Writer *w,const void *p,unsigned n) { const uint8_t *s=p;cb_head(w,2,n);while(n--) byte(w,*s++); }
-void cb_text(Writer *w,const char *p) { unsigned n=strlen(p);cb_head(w,3,n);while(n--) byte(w,*p++); }
+void cb_copy(Writer *w,const void *p,unsigned n) { if(n>(unsigned)(w->end-w->p)) { w->bad=1;return; }if(n) memcpy(w->p,p,n);w->p+=n; }
+void cb_bytes(Writer *w,const void *p,unsigned n) { cb_head(w,2,n);cb_copy(w,p,n); }
+void cb_text(Writer *w,const char *p) { unsigned n=strlen(p);cb_head(w,3,n);cb_copy(w,p,n); }
 void cb_bool(Writer *w,int n) { byte(w,n?0xf5:0xf4); }
 unsigned tlv_put(uint8_t *p,unsigned tag,const void *v,unsigned n) { unsigned o=0;if(tag>255) p[o++]=tag>>8;p[o++]=tag;if(n<128) p[o++]=n;else { p[o++]=n<256?0x81:0x82;if(n>=256) p[o++]=n>>8;p[o++]=n; }memcpy(p+o,v,n);return o+n; }
 int tlv_find(const uint8_t *p,unsigned n,unsigned tag,const uint8_t **v,unsigned *len) {

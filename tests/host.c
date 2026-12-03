@@ -7,6 +7,9 @@
 #include <openssl/obj_mac.h>
 #include <openssl/rand.h>
 uint8_t owner_public_key[64];
+#ifdef U2C_COMMON_ROOT
+const volatile uint8_t root_shared_id[32]={0x42};
+#endif
 #ifndef MAINTENANCE_TEST
 int application_ready=1;
 unsigned boot_status;

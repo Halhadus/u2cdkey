@@ -4,8 +4,8 @@
 #ifndef SHARED_API_ADDRESS
 #define SHARED_API_ADDRESS 0x2c00u
 #endif
-#define SHARED_API_VERSION 2u
-#define SHARED_RAM_LIMIT 0x2800u
+#define SHARED_API_VERSION 3u
+#define SHARED_RAM_LIMIT SHARED_API_ADDRESS
 #define SHARED_API_MAGIC 0x31523255u
 typedef struct {
     unsigned magic,version,size,ram_limit;

@@ -9,7 +9,7 @@ ROOT=Path(__file__).resolve().parent
 from paths import TARGET,HW_BUILD,BUILD,WORKSPACE
 from config import SDK,TC
 def source_digest():
-    h=hashlib.sha256();files=[ROOT/'build_shared.py',ROOT/'build_runtime.py',ROOT/'sdk_pm.py',TARGET/'tools/sdk_pm.py']+[p for p in (ROOT/'firmware').rglob('*') if p.is_file()]+[p for folder in ('firmware','third_party') for p in (TARGET/folder).rglob('*') if p.is_file() and '__pycache__' not in p.parts]
+    h=hashlib.sha256();files=[ROOT/'build_shared.py',ROOT/'build_runtime.py',ROOT/'sdk_pm.py',TARGET/'tools/sdk_pm.py',TARGET/'tools/optimization.py']+[p for p in (ROOT/'firmware').rglob('*') if p.is_file()]+[p for folder in ('firmware','third_party') for p in (TARGET/folder).rglob('*') if p.is_file() and '__pycache__' not in p.parts]
     for p in sorted(files):
         name=('hardware/'+p.relative_to(ROOT).as_posix()) if p.is_relative_to(ROOT) else 'target/'+p.relative_to(TARGET).as_posix();h.update(name.encode()+b'\0'+hashlib.sha256(p.read_bytes()).digest())
     return h.hexdigest()
@@ -34,12 +34,15 @@ def build():
             if not rpc or label=='resident-hid':sources+=[ROOT/'firmware/trace.c']
             if mode==0:sources+=[fw/'verified_boot.c']
             if mode==1:sources+=[fw/'ed25519.c']
-            if mode==2:sources+=[fw/'ccm_cipher.c']
+            if mode==2:sources+=[fw/'ccm_cipher.c',fw/'credential_ccm.c']
             sources += [base/(x+'.c') for x in ('analog','timer','clock','flash','gpio','watchdog','bsp','usbhw','flash/flash_mid1160c8')]+[SDK/'common/string.c',_pm.split_div(base,w),cal/'calibration.c',split_pm(base,TC,w)]
             sources += [third/'mbedtls/library'/(x+'.c') for x in ('sha256','aes','ccm','constant_time')]+[third/'tinycrypt/source'/(x+'.c') for x in ('hmac','hmac_prng','utils')]+[third/'monocypher'/x for x in ('monocypher.c','monocypher-ed25519.c')]
             sources += [fw/'aes_alt.c']+[third/'bearssl'/(x+'.c') for x in ('aes_ct','aes_ct_enc','aes_ct_dec','aes_ct_cbcenc','aes_ct_cbcdec')]
             if label=='probe-app':sources=[p for p in sources if p.name in ('startup.S','probe_app.c','trace.c','bsp.c','watchdog.c','div_mod.S','string.c')]
             flags=['-Os','-fno-inline-functions-called-once','-fno-inline-small-functions',*(['-DDIAG_RESIDENT'] if label=='resident-hid' else []),*(['-DDIAG_FIXED_XIP'] if label=='fixed-xip-runtime' else []),'-DU2C_DIAGNOSTIC','-std=gnu99','-DBR_LE_UNALIGNED=0','-DBR_BE_UNALIGNED=0','-Wall','-Werror=implicit-function-declaration','-fshort-enums','-fshort-wchar','-fms-extensions','-ffreestanding','-fno-builtin','-ffunction-sections','-fdata-sections','-fcommon','-DROOT_FIRMWARE',*(['-DFULL_FLASH_AGENT'] if label not in ('root-probe','probe-app') else []),*(['-DDIAGNOSTIC_ROOT','-DAPP_BASE=0x1d000u','-DAPP_SIZE=0x1000u','-DMANIFEST_A=0x1b000u','-DMANIFEST_B=0x1c000u'] if label=='root-probe' else []),*(['-DTRACE_FLASH_BASE=0x1af00u'] if label in ('root-probe','probe-app') else []),*(['-DDIAGNOSTIC_TRACE'] if not rpc else []),*(['-DDIAGNOSTIC_USB'] if not rpc and label!='probe-app' or label=='resident-hid' else []),'-DDIAG_MODE='+str(mode),'-DMCU_CORE_B87=1','-DMCU_STARTUP_SRAM=1','-DMBEDTLS_CONFIG_FILE="mbed_config.h"',*['-I'+str(p) for p in (w,ROOT/'firmware',fw/'compat',fw,base,SDK/'common',cal,third/'mbedtls/include',third/'tinycrypt/include',third/'monocypher',third/'bearssl',third/'bearssl/inc')]]
+            if label!='probe-app':
+                from optimization import drivers
+                sources=[drivers(base,w) if x==base/'flash.c' else x for x in sources if x.name not in ('gpio.c','watchdog.c')]+[fw/'target_drivers.c'];flags+=['-DU2C_TARGET_DRIVERS']
             objects=[]
             for i,source in enumerate(sources):
                 obj=w/((('tc_' if source.parent.name=='source' else '')+source.stem)+'.o');subprocess.run([str(TC/'tc32-elf-gcc'),*flags,*(['-Dcrypto_eddsa_scalarbase=monocypher_software_scalarbase'] if source.name=='monocypher.c' else []),*(['-D__muldi3=telink_legacy_mul32'] if source==SDK/'common/string.c' else []),*(['-fpack-struct'] if str(source).startswith(str(SDK)) else []),'-c',str(source),'-o',str(obj)],check=True);objects.append(str(obj))

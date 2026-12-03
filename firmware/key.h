@@ -24,14 +24,14 @@
 #define FIDO_BASE 0x9000u
 #endif
 #ifndef APP_SIZE
-#define APP_SIZE 0xe000u
+#define APP_SIZE 0xd000u
 #endif
 #ifndef FIDO_SIZE
-#define FIDO_SIZE 0xe000u
+#define FIDO_SIZE APP_SIZE
 #endif
-#define STORE_BASE 0x17000u
+#define STORE_BASE 0x16000u
 #define STORE_END 0x1e000u
-#define STORE_SECTORS 5u
+#define STORE_SECTORS 6u
 #define SCRATCH 0x7000u
 #ifndef MANIFEST_A
 #define MANIFEST_A 0x7000u
@@ -59,6 +59,8 @@ void platform_poll(void);
 int random_bytes(void *p, unsigned n);
 int crypto_init(void);
 void hash256(const void *p, unsigned n, uint8_t out[32]);
+int credential_ccm(int,const uint8_t[32],const uint8_t[32],const uint8_t[64],const uint8_t[32],uint8_t[32],uint8_t[16]);
+void hkdf256(const uint8_t key[32],const char *label,const void *context,unsigned n,uint8_t out[32]);
 void hmac256(const void *k, unsigned kn, const void *p, unsigned n, uint8_t out[32]);
 void hmac1(const void *k, unsigned kn, const void *p, unsigned n, uint8_t out[20]);
 void hmac512(const void *k, unsigned kn, const void *p, unsigned n, uint8_t out[64]);
@@ -96,8 +98,8 @@ void usb_prepare_suspend(void);
 int usb_is_executing(void);
 void power_poll(void);
 void key_watchdog(unsigned ms);
-RAM void update_enter(void);
-RAM unsigned update_request(const uint8_t *in, unsigned n, uint8_t *out);
+void update_enter(void);
+unsigned update_request(const uint8_t *in, unsigned n, uint8_t *out);
 int verified_boot(void);
 int signed_manifest(const uint8_t *p, unsigned n, uint8_t digest[32], unsigned *version);
 int manifest_digest(const uint8_t *p, unsigned n, uint8_t digest[32], unsigned *version);
@@ -110,6 +112,7 @@ int cbor_skip(Cbor *c, unsigned depth);
 int cbor_find(const uint8_t *p, unsigned n, int key, Cbor *v);
 int cbor_text_find(const uint8_t *p, unsigned n, const char *key, Cbor *v);
 typedef struct { uint8_t *p, *end; int bad; } Writer;
+void cb_copy(Writer *w,const void *p,unsigned n);
 void cb_head(Writer *w, unsigned type, unsigned n);
 void cb_int(Writer *w, int n);
 void cb_bytes(Writer *w, const void *p, unsigned n);
@@ -120,7 +123,12 @@ int tlv_find(const uint8_t *p, unsigned n, unsigned tag, const uint8_t **v, unsi
 
 int aes_cbc_key(int enc,const uint8_t *key,unsigned bits,const uint8_t initial_iv[16],const void *in,unsigned n,void *out);
 int aes_cbc_iv(int enc,const uint8_t key[32],const uint8_t iv[16],const void *in,unsigned n,void *out);
-RAM void boot_handoff(unsigned address,unsigned size);
+#ifdef U2C_COMMON_ROOT
+#define HANDOFF_RAM __attribute__((section(".root_ram"),noinline))
+#else
+#define HANDOFF_RAM RAM
+#endif
+HANDOFF_RAM void boot_handoff(unsigned address,unsigned size);
 int root_manifest(unsigned *version,uint8_t digest[32],unsigned *address);
 
 int credential_used(unsigned slot);

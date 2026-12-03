@@ -22,6 +22,6 @@ P-256 and Edwards point operations use the SDK PKE driver. Firmware validates pu
 
 AES-256 remains software. AES-128 metadata encryption is cross-checked against software, uses a bounded hardware operation and clears its key registers afterward. This is not transparent Flash encryption. The wrapping master and credential metadata are stored in external Flash; there is no protected hardware key. Encrypted GetInfo fields protect client metadata exchange, not physical Flash readout.
 
-Returned-stack space is cleared after requests and secret ECC operations. Active contexts are cleared by their owners. The shared-service ABI uses caller-owned curve descriptors, operands and hash contexts; incompatible application manifests are rejected before erase.
+Returned-stack space is cleared after requests and secret ECC operations. Active contexts are cleared by their owners. The shared-service ABI uses caller-owned operands and hash contexts. USB callbacks select the active image's protocol state; PIN and storage state remain application-owned. Application manifests bind the shared-build identity and vector prefix; incompatible images are rejected before erase.
 
 U2CDKey is experimental and is not FIDO- or FIPS-certified. Cryptographic dependencies and local changes are listed in [SOURCES.md](SOURCES.md).

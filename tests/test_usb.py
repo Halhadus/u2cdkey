@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-import ctypes, struct, unittest
+import ctypes, struct, unittest,os,sys,json
 from build_host import build
 import support as helpers
+if '--shared' in sys.argv:sys.argv.remove('--shared');os.environ['U2C_HOST_FLAGS']=json.dumps(['-DU2C_COMMON_ROOT'])
 LIB=None
 def setup(request):
     out=ctypes.create_string_buffer(8);n=LIB.sim_setup(request,out)
@@ -75,7 +76,7 @@ class UsbTests(unittest.TestCase):
         for i in range(2):hid_send(0xffffffff,6,bytes([i])*8);_,r=hid_receive();ids.append(int.from_bytes(r[8:12],'big'))
         hid_send(ids[0],0x10,b'\x02'+cbor2.dumps({1:'example.com',2:bytes(32)},canonical=True));_,r=hid_receive();self.assertEqual(helpers.decoded(r)[5],2);hid_send(ids[1],0x10,b'\x08');self.assertEqual(hid_receive(),(0x90,b'\x30'))
     def test_storage_failure_allows_only_info_and_standard_reset(self):
-        LIB.host_load(0x17000,bytes(0x7000),0x7000);LIB.host_reboot();self.assertFalse(LIB.host_storage_ok());ctypes.c_uint.in_dll(LIB,'boot_status').value=6;LIB.update_enter();LIB.sim_init();setup(bytes.fromhex('0009010000000000'))
+        LIB.host_load(0x16000,bytes(0x8000),0x8000);LIB.host_reboot();self.assertFalse(LIB.host_storage_ok());ctypes.c_uint.in_dll(LIB,'boot_status').value=6;LIB.update_enter();LIB.sim_init();setup(bytes.fromhex('0009010000000000'))
         hid_send(0xffffffff,6,b'fault123');_,v=hid_receive();cid=int.from_bytes(v[8:12],'big');self.assertEqual(v[16],12);hid_send(cid,0x10,b'\x04');_,v=hid_receive();info=helpers.decoded(v);self.assertEqual(info[13],4);self.assertNotIn(25,info);self.assertNotIn(30,info)
         hid_send(cid,0x10,b'\x0b');self.assertEqual(hid_receive(),(0xbf,b'\x01'));hid_send(cid,0x10,b'\x07');self.assertEqual(hid_receive(),(0x90,b'\0'));self.assertTrue(LIB.host_storage_ok());self.assertEqual(ctypes.c_uint.in_dll(LIB,'boot_status').value,0);self.assertEqual(ctypes.c_int.in_dll(LIB,'recovery_mode').value,0)
 if __name__=='__main__':

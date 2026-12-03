@@ -15,7 +15,7 @@ The build embeds the owner public key in the bootloader and maintenance agent. O
 | `root/` | Bootloader image, ELF, link map and disassembly |
 | `application/` | Authenticator image, ELF, link map and disassembly |
 | `maintenance/` | SRAM full-Flash update program and corresponding build files |
-| `bundle.bin` | Application padded to 57344 bytes |
+| `bundle.bin` | Application padded to 53248 bytes |
 | `manifest.json` | Release identifiers, source hashes, public key and image hashes |
 | `layout-report.json` | Flash/SRAM placement checks |
 | `capacity-report.json` | Code, stack and storage budgets |

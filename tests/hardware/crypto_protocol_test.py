@@ -63,5 +63,5 @@ class CryptoProtocolTests(unittest.TestCase):
                     if name.startswith(('hid_framing_','timed_suspend_resume_')):return
                     results[transport+'/'+name]=fn()
                 runtime_checks.exercise(mode,Dispatcher(lib,244 if transport=='cdc' else 1024),check,transport=transport)
-        self.assertEqual(len(results),20);self.assertTrue(all(v.get('passed',True) for v in results.values()))
+        self.assertEqual(len(results),22);self.assertTrue(all(v.get('passed',True) for v in results.values()))
 if __name__=='__main__':unittest.main(verbosity=2)

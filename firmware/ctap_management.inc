@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later. Included after credential helpers. */
-static void text_bytes(Writer *w,const uint8_t *p,unsigned n) { cb_head(w,3,n);if((unsigned)(w->end-w->p)<n) { w->bad=1;return; }memcpy(w->p,p,n);w->p+=n; }
+static void text_bytes(Writer *w,const uint8_t *p,unsigned n) { cb_head(w,3,n);cb_copy(w,p,n); }
 static unsigned result(Writer *w,uint8_t *out) { if(w->bad) return 0x7f;out[0]=0;return (w->p-out)|0x10000u; }
 static void user_entity(Writer *w,const Credential *c,int names) { cb_head(w,5,1+(names && c->name_len?1:0)+(names && c->display_len?1:0));cb_text(w,"id");cb_bytes(w,c->user,c->user_len);if(names && c->name_len) { cb_text(w,"name");text_bytes(w,c->user_name,c->name_len); }if(names && c->display_len) { cb_text(w,"displayName");text_bytes(w,c->display_name,c->display_len); } }
 static void credential_descriptor(Writer *w,const Credential *c) { cb_head(w,5,2);cb_text(w,"id");cb_bytes(w,c->id,CREDENTIAL_ID_SIZE);cb_text(w,"type");cb_text(w,"public-key"); }
@@ -56,7 +56,7 @@ static unsigned large_blobs(const uint8_t *p,unsigned n,uint8_t *out) {
     if(!blob_expected || offset!=blob_offset || set.size>blob_expected-offset) return 2;memcpy(blob_pending+offset,set.data,set.size);blob_offset+=set.size;
     if(blob_offset==blob_expected) { uint8_t h[32];hash256(blob_pending,blob_expected-16,h);int ok=equal(h,blob_pending+blob_expected-16,16);wipe(h,32);if(!ok) { blob_abort();blob_expected=blob_offset=0;return 0x3d; }storage_blob_staging=0;state.large_len=blob_expected;blob_expected=blob_offset=0;return storage_commit()?0:0x7f; }return 0;
 }
-static void info_copy(Writer *w,const uint8_t *p,unsigned n) { if((unsigned)(w->end-w->p)<n) { w->bad=1;return; }memcpy(w->p,p,n);w->p+=n; }
+static void info_copy(Writer *w,const uint8_t *p,unsigned n) { cb_copy(w,p,n); }
 static int encrypted_metadata(const char *label,const uint8_t plain[16],uint8_t out[32]) { uint8_t key[32];hkdf(state.persistent_tokens[state.metadata_protocol-1],label,key);uint8_t block[16],check[16];int ok=random_bytes(out,16) && aes_cbc_key(1,key,128,out,plain,16,out+16);if(ok) { for(unsigned i=0;i<16;i++) block[i]=plain[i]^out[i];ok=hardware_aes128(key,block,check) && equal(check,out+16,16); }wipe(key,32);wipe(block,16);wipe(check,16);if(!ok) { crypto_fault=1;wipe(out,32); }return ok; }
 static unsigned get_info(uint8_t *out) {
     unsigned metadata=storage_ok && !crypto_fault && protocol_valid(state.metadata_protocol);Writer w={out+1,out+MAX_MSG,0};cb_head(&w,5,metadata?25:23);cb_int(&w,1);cb_head(&w,4,state.always_uv?2:3);if(!state.always_uv) cb_text(&w,"U2F_V2");cb_text(&w,"FIDO_2_0");cb_text(&w,"FIDO_2_1");

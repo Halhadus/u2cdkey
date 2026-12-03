@@ -121,7 +121,7 @@ Follow [installation](docs/installation.md) for USB permissions, receiver detect
 | Hardware operand cleanup | Done | Explicit clear/readback of 16 AES key bytes and 160 documented PKE operand words, plus AES chaining reset. Failure blocks crypto operations. |
 | P-256 input validation | Done | Canonical field coordinates, curve membership, signature scalar bounds and nonzero ECDH results. |
 | Hardware-assisted crypto | Done | AES-128 encrypts metadata with software cross-check and operand cleanup. P-256 and Edwards point operations use the SDK PKE driver; the maintenance agent uses PKE for signature validation. AES-256 remains software. |
-| Shared crypto runtime | Done | Versioned PKE/HMAC/SHA-256 XIP services; application signatures bind the ABI and copied SRAM prefix before erase. Bootloader/full-image replacement remains owner-authorized. |
+| Shared runtime | Done | Versioned PKE/HMAC/SHA-256 XIP services and shared USB/Flash/PM code; application signatures bind the ABI, vector prefix and shared-build identity before erase. Bootloader/full-image replacement remains owner-authorized. |
 | Health diagnostics | Done | Read-only boot/fault and peripheral-control status through `./u2cdkey device health`; no memory, key or entropy export. |
 | Watchdog / USB service | Done | Cooperative polling during storage and credential management; watchdog service during normal operation. |
 | Power management | Partial | Unused peripheral domains are held in reset or gated. USB suspend uses core wake with a 5 ms timer fallback. Deep sleep/32 KiB retention probes are included; current draw needs external measurement. |

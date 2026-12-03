@@ -10,7 +10,7 @@ class FlashGuards(unittest.TestCase):
         out=BUILD/'host';out.mkdir(parents=True,exist_ok=True);library=out/'libflashguards.so';subprocess.run(['cc','-std=c99','-O1','-shared','-fPIC','-fsanitize=undefined','-DHOST_TEST','-DFLASH_MODEL','-include',str(ROOT/'tests/flash_model.h'),'-I'+str(ROOT/'firmware'),str(ROOT/'firmware/flash_io.c'),str(ROOT/'tests/flash_model.c'),'-o',str(library)],check=True);cls.lib=ctypes.CDLL(str(library))
     def test_all_supported_bp_ranges_restore_non_bp_bits(self):
         for bp,limit in ((0,0),(4,0x1e000),(8,0x1c000),(12,0x18000),(16,0x10000),(28,0x20000)):
-            for a in (0x8000,0x17000,0x19000,0x1d000):
+            for a in (0x8000,0x16000,0x19000,0x1d000):
                 l=self.lib;l.model_reset(128|bp);self.assertEqual(l.flash_erase_safe(a),1);self.assertEqual(l.model_status(),128|bp);self.assertEqual(l.model_unlocks(),int(a<limit));self.assertEqual(l.flash_write_safe(a+249,b'x'*32,32),1);self.assertEqual(l.model_status(),128|bp);self.assertEqual(l.model_unlocks(),2*int(a<limit));self.assertEqual(l.model_bad(),0)
     def test_physical_alias_and_write_bounds_rejected_without_spi(self):
         l=self.lib;l.model_reset(140);out=ctypes.create_string_buffer(32)

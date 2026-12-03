@@ -325,6 +325,20 @@ MULTI_ADDRESS_END:
 @********************************************************************************************************
 @                                    RETENTION DATA INITIALIZATION
 @********************************************************************************************************
+#ifdef U2C_COMMON_APP
+    tloadr r1, PRIVATE_COPY
+    tloadr r2, PRIVATE_COPY+4
+    tloadr r3, PRIVATE_COPY+8
+PRIVATE_LOOP:
+    tcmp r2,r3
+    tjge PRIVATE_DONE
+    tloadr r0,[r1,#0]
+    tstorer r0,[r2,#0]
+    tadd r1,#4
+    tadd r2,#4
+    tj PRIVATE_LOOP
+PRIVATE_DONE:
+#endif
 COPY_RET_DATA:
 	tloadr		r1, DATA_I					@ r1 = _rstored_
 	tloadr		r2, DATA_I+4				@ r2 = _retention_data_start_
@@ -402,22 +416,15 @@ DATA_I:
     .word	(0x000000f7)                @40
 	.word	(0x0080000c)                @44
 
+#ifdef U2C_COMMON_APP
+PRIVATE_COPY:
+    .word _private_source_
+    .word _private_start_
+    .word _private_end_
+#endif
 DP_THROUGH_SWIRE:
     .word   (0x8000b1)                  @  swire_ctrl
 
-DEBUG_GPIO:
-	.word	(0x80058a)                  @  PBx oen
-
-FLL_D:
-	.word	0xffffffff                	@0
-	.word	(_start_data_)    			@4
-	.word	(SRAM_SIZE)		    		@8  stack end
-	.word   _ramcode_size_div_256_      @12
-
-MULTI_ADDRESS_DATA:
-	.word	(0x0080063e)				@0
-	.word   tl_multi_addr_L				@4
-	.word   tl_multi_addr_H				@8
 
 	.align 4
 __irq:
@@ -448,6 +455,9 @@ __irq:
 
 
 ASMEND:
+#if defined(U2C_COMMON_ROOT) || defined(U2C_COMMON_APP)
+    .org 0x200
+#endif
 
 	.section .bss
 	.align 4

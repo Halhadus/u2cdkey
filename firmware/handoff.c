@@ -10,7 +10,7 @@ __attribute__((section(".handoff"),used,noinline,noreturn)) static void transfer
     /* XIP/data addresses are linked at their physical Flash base; IC offset stays zero. */
     __asm__ volatile("tmov r0, #1\n\ttjex r0" ::: "r0");for(;;) {}
 }
-RAM void boot_handoff(unsigned address,unsigned size) {
+HANDOFF_RAM void boot_handoff(unsigned address,unsigned size) {
 #ifdef DIAGNOSTIC_ROOT
     extern void trace_emit(unsigned);trace_emit(0xd5);
 #endif

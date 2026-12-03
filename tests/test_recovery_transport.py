@@ -6,8 +6,8 @@ from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 import update,root_device_test
-ROOT_INFO=bytes([2,1,1])+struct.pack('<6I',0x9000,0xe000,0,0,0,1)
-APP_INFO=bytes([2,1,1])+struct.pack('<2I',0x9000,0xe000)
+ROOT_INFO=bytes([2,1,1])+struct.pack('<6I',0x9000,0xd000,0,0,0,1)
+APP_INFO=bytes([2,1,1])+struct.pack('<2I',0x9000,0xd000)
 class Clock:
     def __init__(self):self.now=0
     def monotonic(self):return self.now
