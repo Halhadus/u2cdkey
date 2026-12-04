@@ -121,7 +121,7 @@ class RunnerTests(unittest.TestCase):
         self.addCleanup(lambda:[p.stop() for p in reversed(self.patches)])
     def test_entire_orchestration_restores_flash_status_and_trace(self):
         with tempfile.TemporaryDirectory() as d:
-            p=Path(d)/'report.json';self.assertEqual(run.run(None,None,p,include_hid=True),0);r=json.loads(p.read_text());self.assertTrue(r['checks']['full_flash_restore']['passed']);self.assertEqual(Device.last.flash,Device.last.original);self.assertEqual(Device.last.status,0x80);self.assertEqual(Device.last.trace,7);self.assertTrue(all(0x14000<=a<0x1e000 for a in Device.last.erases));self.assertFalse(r['hardware_boot_verified']);self.assertTrue(r['all_stage3_checks_passed'])
+            p=Path(d)/'report.json';self.assertEqual(run.run(None,None,p,include_hid=True),0);r=json.loads(p.read_text());self.assertTrue(r['checks']['full_flash_restore']['passed']);self.assertEqual(Device.last.flash,Device.last.original);self.assertEqual(Device.last.status,0x80);self.assertEqual(Device.last.trace,7);self.assertTrue(all(0x14000<=a<0x1e000 for a in Device.last.erases));self.assertFalse(r['hardware_boot_verified']);self.assertTrue(r['all_checks_passed'])
     def test_failed_sram_preserves_cdc_results_and_continues(self):
         Device.fail_label='ed25519-runtime'
         with tempfile.TemporaryDirectory() as d:

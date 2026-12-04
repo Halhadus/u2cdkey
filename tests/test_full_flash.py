@@ -22,7 +22,7 @@ def fixture(key,image=None,agent=None,version=10):
 
 def authority(lib,key):v.init(lib);lib.host_owner(key.public_key().public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)[1:])
 def launch(lib,manifest,agent):
-    packet=b'FUL5'+struct.pack('<I',len(manifest))+manifest;lib.host_load(0x7000,packet,len(packet));lib.host_load(0x9000,agent,len(agent))
+    packet=b'FUL1'+struct.pack('<I',len(manifest))+manifest;lib.host_load(0x7000,packet,len(packet));lib.host_load(0x9000,agent,len(agent))
 def table_start(manifest,table):
     if t.update(b'\7'+manifest)!=b'\0':raise AssertionError('Authorization rejected')
     for off in range(0,1024,256):
@@ -58,7 +58,7 @@ class FullRootTests(unittest.TestCase):
     def test_corrupt_or_bad_header_agent_cannot_execute(self):
         bad=bytearray(self.agent);bad[-1]^=1;self.stage(agent=bytes(bad));self.assertEqual(t.update(b'\11'),b'\x27');bad=bytearray(self.agent);bad[12:16]=bytes(4);m=fixture(self.key,agent=bytes(bad),version=11)[0];self.stage(m,bytes(bad));self.assertEqual(t.update(b'\11'),b'\x27')
     def test_full_scope_owner_can_cross_delegation_floor_but_not_image_version(self):
-        bundle=(BUILD/'bundle.bin').read_bytes();leaf=ec.generate_private_key(ec.SECP256R1());cert=sign.cose_sign(self.key,{1:1,2:7,3:leaf.public_key().public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)[1:],4:0x9000,5:0xd000});normal=sign.cose_sign(leaf,{1:1,2:20,3:0x9000,4:0xd000,5:sh(bundle),6:cert,7:3,8:(int.from_bytes(bundle[12:14],"little")*16)});self.assertEqual(t.update(b'\1'+normal),b'\0');self.assertEqual(t.update(b'\7'+self.m),b'\x27');self.assertEqual(t.update(b'\7'+fixture(self.key,version=20)[0]),b'\0')
+        bundle=(BUILD/'bundle.bin').read_bytes();leaf=ec.generate_private_key(ec.SECP256R1());cert=sign.cose_sign(self.key,{1:1,2:7,3:leaf.public_key().public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)[1:],4:0x9000,5:0xd000});normal=sign.cose_sign(leaf,{1:1,2:20,3:0x9000,4:0xd000,5:sh(bundle),6:cert,7:1,8:(int.from_bytes(bundle[12:14],"little")*16)});self.assertEqual(t.update(b'\1'+normal),b'\0');self.assertEqual(t.update(b'\7'+self.m),b'\x27');self.assertEqual(t.update(b'\7'+fixture(self.key,version=20)[0]),b'\0')
 
 class FullAgentTests(unittest.TestCase):
     def setUp(self):self.key=ec.generate_private_key(ec.SECP256R1());authority(AGENT,self.key);self.m,self.agent,self.image,self.table=fixture(self.key);launch(AGENT,self.m,self.agent)

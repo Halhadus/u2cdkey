@@ -15,7 +15,7 @@
 #ifdef FULL_FLASH_AGENT
 #define MAX_MSG 576
 #else
-#define MAX_MSG 1024
+#define MAX_MSG 2048
 #endif
 #ifndef APP_BASE
 #define APP_BASE 0x9000u
@@ -40,8 +40,8 @@
 #define MANIFEST_B 0x8000u
 #endif
 #define STORE_SIZE 4096u
-typedef struct { uint8_t id[CREDENTIAL_ID_SIZE], rp[32], private_key[32], user[64], secret[64], rp_id[253], rp_name[64], user_name[64], display_name[64], blob[32], large_key[32]; uint8_t user_len, resident, used, has_hmac, protection, blob_len, rp_len, name_len, display_len, has_large, rp_name_len,algorithm,has_payment; uint32_t created; } Credential;
-typedef struct { uint8_t serial[8], fido_pin[16], fido_pin_set, fido_retries, always_uv, min_pin, pin_len, force_change; uint8_t min_rps[8][32], min_rp_count; uint32_t sign_counter; uint8_t master_key[32],persistent_tokens[2][32],device_id[16],store_state[16]; uint8_t pin_complexity,metadata_protocol; uint8_t large_blob[4096]; uint32_t large_len; } KeyState;
+typedef struct { uint8_t id[CREDENTIAL_ID_SIZE], rp[32], private_key[32], user[64], secret[64], rp_id[253], rp_name[64], user_name[64], display_name[64], blob[64], large_key[32]; uint8_t user_len, resident, used, has_hmac, protection, blob_len, rp_len, name_len, display_len, has_large, rp_name_len,algorithm,has_payment; uint32_t created;uint16_t id_len,source;uint8_t external,backed_up; } Credential;
+typedef struct { uint8_t serial[8], fido_pin[16], fido_pin_set, fido_retries, always_uv, min_pin, pin_len, force_change; uint8_t min_rps[8][32], min_rp_count; uint32_t sign_counter; uint8_t master_key[32],persistent_tokens[2][32],device_id[16],store_state[16]; uint8_t pin_complexity,metadata_protocol,exportable;  uint32_t large_len; } KeyState;
 extern KeyState state;
 extern uint8_t io[MAX_MSG+80];
 extern int storage_ok, crypto_fault, usb_configured, recovery_mode, application_ready;
@@ -105,7 +105,7 @@ int signed_manifest(const uint8_t *p, unsigned n, uint8_t digest[32], unsigned *
 int manifest_digest(const uint8_t *p, unsigned n, uint8_t digest[32], unsigned *version);
 int owner_key_enabled(void);
 extern uint8_t owner_public_key[64];
-/* Definite-length, bounded CBOR: no heap, nesting <= 8, no tags/floats. */
+/* Definite-length CBOR; type 8 represents an unsigned 64-bit scalar without truncation. */
 typedef struct { const uint8_t *p, *end; unsigned type, size; const uint8_t *data; } Cbor;
 int cbor_read(Cbor *c);
 int cbor_skip(Cbor *c, unsigned depth);
@@ -136,6 +136,16 @@ unsigned credential_rp_index(unsigned slot);
 int credential_id_matches(unsigned slot,const uint8_t id[64]);
 const uint8_t *credential_rp(unsigned slot);
 int credential_read(unsigned slot,Credential *out);
+int credential_wrap(Credential *c);
+int credential_match(unsigned slot,const void *id,unsigned n);
+int credential_id_read(const Credential *c,unsigned offset,void *out,unsigned n);
+void credential_write_id(Writer *w,const Credential *c);
+int credential_save_external(unsigned slot,const Credential *c,const void *id,unsigned n);
+int credential_reserved(unsigned slot);
+int storage_import_begin(void);
+int storage_import_finish(void);
+void storage_import_abort(void);
+int ccm_bytes(int enc,const uint8_t key[32],const void *nonce,unsigned nn,const void *aad,unsigned an,const void *input,unsigned n,void *output,uint8_t tag[16]);
 int credential_save(unsigned slot,const Credential *value);
 int credential_delete(unsigned slot);
 unsigned credential_count(void);
@@ -183,4 +193,8 @@ unsigned full_update_request(const uint8_t *p,unsigned n,uint8_t *out);
 #define BLOB_BASE 0x1c000u
 extern unsigned storage_blob_staging;
 int storage_blob_reload(void);
+int storage_blob_begin(unsigned total);
+int storage_blob_write(unsigned offset,const void *p,unsigned n);
+int storage_blob_finish(void);
+void storage_blob_abort(void);
 int storage_blob_read(unsigned offset,void *out,unsigned n);

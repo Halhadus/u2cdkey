@@ -9,15 +9,14 @@ from config import ROOT,SDK,TC
 SDK_COMMIT='19fbf0cd289e558a4c299734380746e91ebdcd3f'
 def release_version(text=None):
     text=(ROOT/'firmware/release.h').read_text() if text is None else text
-    pattern=r'/\* SPDX-License-Identifier: GPL-3.0-or-later \*/\n#pragma once\n#define VERSION "([0-9]+)\.([0-9]+)\.([0-9]+)(-experimental)?"\n#define FIRMWARE_VERSION 0x([0-9a-fA-F]{6})\n(?:#define CTAP_FIRMWARE_VERSION 0x([0-9a-fA-F]{8})u\n)?'
+    pattern=r'/\* SPDX-License-Identifier: GPL-3.0-or-later \*/\n#pragma once\n#define VERSION "([0-9]+)\.([0-9]+)\.([0-9]+)(-experimental)?"\n#define FIRMWARE_VERSION 0x([0-9a-fA-F]{6})\n'
     m=re.fullmatch(pattern,text)
     if not m:raise ValueError('release.h must contain only the validated literal version metadata')
     values=tuple(map(int,m.group(1,2,3)))
     if any(v>255 for v in values) or int(m[5],16)!=(values[0]<<16|values[1]<<8|values[2]):raise ValueError('Release string/numeric version mismatch')
-    if m[6] is not None and not int(m[6],16):raise ValueError('CTAP firmware version must be positive')
     return '.'.join(map(str,values))+(m[4] or '')
 def ctap_firmware_version():
-    text=(ROOT/'firmware/release.h').read_text();release_version(text);m=re.search(r'#define CTAP_FIRMWARE_VERSION 0x([0-9a-fA-F]{8})u',text);return int(m[1],16) if m else int(re.search(r'#define FIRMWARE_VERSION 0x([0-9a-fA-F]{6})',text)[1],16)
+    release_version();return int(re.search(r'#define FIRMWARE_VERSION 0x([0-9a-fA-F]{6})',(ROOT/'firmware/release.h').read_text())[1],16)
 def source_digest(release_independent=False):
     files=[x for folder in ('firmware','third_party/mbedtls','third_party/tinycrypt','third_party/monocypher','third_party/bearssl') for x in (ROOT/folder).rglob('*') if x.is_file()]+[Path(__file__).resolve(),ROOT/'tools/sdk_pm.py',ROOT/'tools/config.py',ROOT/'tools/optimization.py']
     h=hashlib.sha256()
@@ -40,8 +39,8 @@ def main():
     subprocess.run(['git','-C',str(SDK),'diff','--exit-code','HEAD','--','chip/B87','common','demo/vendor/common/B87'],check=True)
     from sdk_pm import split_div
     fw=ROOT/'firmware';base=SDK/'chip/B87/drivers';cal=SDK/'demo/vendor/common/B87/calibration';a.output.mkdir(parents=True,exist_ok=True)
-    modes={'root':(['startup.S','root_main.c','power.c','codec.c','crypto.c','hardware.c','shared_runtime.c','flash_io.c','storage.c','verified_boot.c','root_update.c','full_root.c','full_manifest.c','usb.c','handoff.c'],0x7000), 'maintenance':(['startup.S','maintenance.c','codec.c','crypto.c','hardware.c','flash_io.c','storage.c','full_manifest.c','usb.c'],0x7000),'application':(['startup.S','main.c','power.c','codec.c','storage.c','flash_io.c','crypto.c','hardware.c','credentials.c','ccm_cipher.c','ed25519.c','ctap.c','u2f.c','usb.c','app_update.c'],0xd000)}
-    metadata={'version':release_version(),'ctap_firmware_version':ctap_firmware_version(),'sdk_commit':SDK_COMMIT,'owner_public_key':pub.hex(),'hardware_tested':False,'layout_version':8,'partitions':{'root':[0,0x7000],'manifests':[0x7000,0x9000],'application':[0x9000,0x16000],'store':[0x16000,0x1e000],'unit':[0x1e000,0x20000]},'storage_schema':7,'fixed_address_xip':True,'source_flags':source_flags(),'driver_profile':'specialized','common_runtime':True,'shared_helpers':True,'translation_units':{},'source_tree_sha256':source_digest(),'code_tree_sha256':source_digest(True),'images':{}}
+    modes={'root':(['startup.S','root_main.c','power.c','codec.c','crypto.c','hardware.c','shared_runtime.c','flash_io.c','storage.c','verified_boot.c','root_update.c','full_root.c','full_manifest.c','usb.c','handoff.c'],0x7000), 'maintenance':(['startup.S','maintenance.c','codec.c','crypto.c','hardware.c','flash_io.c','storage.c','full_manifest.c','usb.c'],0x7000),'application':(['startup.S','main.c','power.c','codec.c','storage.c','flash_io.c','crypto.c','hardware.c','credentials.c','ccm_cipher.c','ed25519.c','ed_scalar.c','ctap.c','u2f.c','usb.c','app_update.c'],0xd000)}
+    metadata={'version':release_version(),'ctap_firmware_version':ctap_firmware_version(),'sdk_commit':SDK_COMMIT,'owner_public_key':pub.hex(),'hardware_tested':False,'partitions':{'root':[0,0x7000],'manifests':[0x7000,0x9000],'application':[0x9000,0x16000],'store':[0x16000,0x1e000],'unit':[0x1e000,0x20000]},'storage_schema':1,'fixed_address_xip':True,'source_flags':source_flags(),'driver_profile':'specialized','common_runtime':True,'shared_helpers':True,'ed25519_scalar_backend':'pke256-bounded','translation_units':{},'source_tree_sha256':source_digest(),'code_tree_sha256':source_digest(True),'images':{}}
     for mode,(names,limit) in modes.items():
         out=a.output/mode;out.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='u2c-') as tmp:
@@ -66,13 +65,13 @@ def main():
             from optimization import compile_cached
             objects=[]
             for source in sources:
-                stem=('tc_' if source.parent.name=='source' else '')+source.stem;obj=w/(stem+'.o');compile_cached(TC,[*flags,*source_flags().get('*',[]),*source_flags().get(source.name,[]),*(['-D__muldi3=telink_legacy_mul32'] if source==SDK/'common/string.c' else []),*(['-fpack-struct'] if str(source).startswith(str(SDK)) else []),*(['-Dcrypto_eddsa_scalarbase=monocypher_software_scalarbase'] if source.name=='monocypher.c' else [])],source,obj,w,pub,metadata['source_tree_sha256'],WORKSPACE/'build/object-cache');objects.append(str(obj))
+                stem=('tc_' if source.parent.name=='source' else '')+source.stem;obj=w/(stem+'.o');compile_cached(TC,[*flags,*source_flags().get('*',[]),*source_flags().get(source.name,[]),*(['-D__muldi3=telink_legacy_mul32'] if source==SDK/'common/string.c' else []),*(['-fpack-struct'] if str(source).startswith(str(SDK)) else []),*(['-Dcrypto_eddsa_scalarbase=monocypher_software_scalarbase',*(['-Dcrypto_eddsa_reduce=monocypher_software_reduce','-Dcrypto_eddsa_mul_add=monocypher_software_mul_add'] if mode=='application' else [])] if source.name=='monocypher.c' else [])],source,obj,w,pub,metadata['source_tree_sha256'],WORKSPACE/'build/object-cache');objects.append(str(obj))
             from sdk_pm import split_pm_object
             if mode!='application':objects.append(str(split_pm_object(base,TC,w)))
             if mode=='application':
                 from optimization import imports
                 imports(TC,a.output/'root/firmware.elf',objects,out/'imports.ld')
-            elf=out/'firmware.elf';subprocess.run([str(TC/'tc32-elf-ld'),'--gc-sections',*([x for n in ('memcmp','operation_commit','hardware_aes128','__umodsi3') for x in ('-u',n)] if mode=='root' else []),*(['--wrap='+n for n in ('pke_eccp_point_mul','pke_eccp_point_verify','ecdsa_sign','ecdsa_verify','ecdh_compute_key','pke_ed25519_point_mul','tc_hmac_set_key','tc_hmac_init','tc_hmac_update','tc_hmac_final')] if mode=='application' else []),*(['-N'] if mode!='root' else []),*(['-T',str(out/'imports.ld')] if mode=='application' else []), '--defsym','SHARED_ADDRESS=0x2c00',*(['--defsym','MIN_TEXT='+hex(0x2c50 if mode=='root' else 0)] if mode!='maintenance' else []),'--defsym','IMAGE_BASE='+hex(0 if mode=='root' else 0x9000),'--defsym','IMAGE_LIMIT='+hex(limit),'-Map',str(out/'link.map'),'-T',str(fw/('maintenance.ld' if mode=='maintenance' else 'common_root.ld' if mode=='root' else 'common_app.ld')),*objects,*([str(base/'lib/libdriver.a')] if mode!='application' else []),'-o',str(elf)],check=True)
+            elf=out/'firmware.elf';subprocess.run([str(TC/'tc32-elf-ld'),'--gc-sections',*([x for n in ('memcmp','operation_commit','hardware_aes128','__umodsi3','pke_mod_mul') for x in ('-u',n)] if mode=='root' else []),*(['--wrap='+n for n in ('pke_eccp_point_mul','pke_eccp_point_verify','ecdsa_sign','ecdsa_verify','ecdh_compute_key','pke_ed25519_point_mul','tc_hmac_set_key','tc_hmac_init','tc_hmac_update','tc_hmac_final')] if mode=='application' else []),*(['-N'] if mode!='root' else []),*(['-T',str(out/'imports.ld')] if mode=='application' else []), '--defsym','SHARED_ADDRESS=0x2c00',*(['--defsym','MIN_TEXT='+hex(0x2c50 if mode=='root' else 0)] if mode!='maintenance' else []),'--defsym','IMAGE_BASE='+hex(0 if mode=='root' else 0x9000),'--defsym','IMAGE_LIMIT='+hex(limit),'-Map',str(out/'link.map'),'-T',str(fw/('maintenance.ld' if mode=='maintenance' else 'common_root.ld' if mode=='root' else 'common_app.ld')),*objects,*([str(base/'lib/libdriver.a')] if mode!='application' else []),'-o',str(elf)],check=True)
             raw=out/'image.bin';subprocess.run([str(TC/'tc32-elf-objcopy'),'-O','binary','--gap-fill','0xff',str(elf),str(raw)],check=True)
             if mode=='root':
                 from optimization import bind

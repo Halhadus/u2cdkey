@@ -7,9 +7,10 @@
 #include "lib/include/pke/x25519.h"
 #include "ed_curve.h"
 void crypto_eddsa_scalarbase(uint8_t out[32],const uint8_t scalar[32]) {
-    unsigned k[8],x[8],y[8];uint8_t expanded[64]={0},reduced[32];memcpy(expanded,scalar,32);crypto_eddsa_reduce(reduced,expanded);for(unsigned i=0;i<8;i++) k[i]=le32(reduced+4*i);wipe(expanded,64);wipe(reduced,32);
+    if(crypto_fault) { wipe(out,32);return; }unsigned k[8],x[8],y[8];uint8_t expanded[64]={0},reduced[32];memcpy(expanded,scalar,32);crypto_eddsa_reduce(reduced,expanded);for(unsigned i=0;i<8;i++) k[i]=le32(reduced+4*i);wipe(expanded,64);wipe(reduced,32);if(crypto_fault) { wipe(k,32);wipe(out,32);return; }
+    unsigned any=0;for(unsigned i=0;i<8;i++) any|=k[i];unsigned identity=((any|(0u-any))>>31)^1u;k[0]|=identity;
     edward_curve_t curve={255,c25519->p,c25519->p_h,c25519->p_n1,ed_d,ed_x,ed_y,c25519->n,c25519->n_h,c25519->n_n1,c25519->h};
-    write_reg8(0x64,read_reg8(0x64)|0x84);write_reg8(0x61,read_reg8(0x61)&~0x84);int status=pke_ed25519_point_mul(&curve,k,ed_x,ed_y,x,y);if(status) { crypto_fault=1;wipe(out,32); }else { for(unsigned i=0;i<8;i++) putle32(out+4*i,y[i]);out[31]=(out[31]&127)|((x[0]&1)<<7); }wipe(k,32);wipe(x,32);wipe(y,32);if(!hardware_secure_state()) { crypto_fault=1;wipe(out,32); }platform_poll();
+    write_reg8(0x64,read_reg8(0x64)|0x84);write_reg8(0x61,read_reg8(0x61)&~0x84);int status=pke_ed25519_point_mul(&curve,k,ed_x,ed_y,x,y);if(status) { crypto_fault=1;wipe(out,32); }else { for(unsigned i=0;i<8;i++) putle32(out+4*i,y[i]);out[31]=(out[31]&127)|((x[0]&1)<<7);unsigned mask=0u-identity;for(unsigned i=0;i<32;i++) out[i]=(out[i]&~mask)|((i==0?1u:0u)&mask); }wipe(k,32);wipe(x,32);wipe(y,32);if(!hardware_secure_state()) { crypto_fault=1;wipe(out,32); }platform_poll();
 }
 #endif
 int ed_public(const uint8_t seed[32],uint8_t q[32]) { uint8_t copy[32],key[64];memcpy(copy,seed,32);crypto_ed25519_key_pair(key,q,copy);wipe(key,64);wipe(copy,32);stack_clear_unused();if(crypto_fault) wipe(q,32);return !crypto_fault; }

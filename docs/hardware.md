@@ -16,7 +16,7 @@ The documented PKE operand window contains two banks of 80 words. Each row conta
 
 Firmware checks `x < p` and `y < p` before curve verification, enforces ECDSA scalar bounds and rejects a zero ECDH result.
 
-AES-256 storage and PIN-protocol operations retain the software AES path. AES-128 DMA and chaining measurements do not establish hardware AES-256 or a complete hardware CCM implementation.
+The B87 AES interface has a 16-byte key register bank and the SDK accepts 128-bit keys. AES-256 storage and PIN-protocol operations use software AES. No SHA engine is exposed by the B87 SDK. Ed25519 reduction and multiply-add use the PKE 256-bit multiplier/adder with precomputed Montgomery parameters, fixed-count normalization, bounded completion polling and a fixed 500 μs operation slot; an exceeded slot or cleanup failure latches a crypto fault. This timing policy does not establish physical side-channel resistance.
 
 ## Entropy and power
 
@@ -35,7 +35,7 @@ Factory eFuse shadow fields provide calibration. They are preserved. No customer
 | `0x04` | `0x00000..0x1dfff` |
 | `0x1c` | Entire 128 KiB |
 
-Normal operation uses `0x0c`, covering the complete application and first journal sector. Writers check busy/WEL status, destination bounds and the current BP range; they temporarily unlock protected destinations, verify erase/program results and restore BP. SDK status writes already skip unchanged values. Sector buffering reduces repeated BP transitions during signed application and maintenance-agent uploads.
+Normal operation uses `0x0c`, covering the complete application and first two journal sectors. Writers check busy/WEL status, destination bounds and the current BP range; they temporarily unlock protected destinations, verify erase/program results and restore BP. SDK status writes already skip unchanged values. Sector buffering reduces repeated BP transitions during signed application and maintenance-agent uploads.
 
 BP prevents program/erase operations. It does not stop reads, authenticate firmware or create an immutable bootloader. SRP/WP#, undocumented security registers and customer eFuse writes are not enabled. Alternative features and their decisions are listed in [Feature decisions](feature-decisions.md).
 
@@ -60,8 +60,8 @@ Measurements below describe the supported receiver sample. The test programs rem
 | RBG | Four independent 192-byte collections contained 759, 725, 752 and 763 set bits out of 1536; direct reads at `0x804400` completed. | Collect 48 words per seed. Reject repeated consecutive words, zero/all-one words, timeout, or a total outside the accepted bit-balance interval. Condition with SHA-256 and seed HMAC-DRBG. |
 | AES-128 | FIPS-197 encrypt/decrypt vectors passed through CPU and DMA paths. Key bytes survived peripheral reset until explicitly cleared. | Metadata encryption uses a bounded AES-128 operation, software result comparison and explicit key cleanup. AES-256 stays in software. |
 | P-256 | Scalar multiplication, modular multiply/inverse, ECDSA, ECDH and COSE signatures matched independent host results. Out-of-field coordinates were rejected. | ES256, PIN key agreement and signed firmware verification use the SDK PKE driver. |
-| Ed25519 | RFC 8032 and additional public vectors passed. Complete signatures and TC32 scalar/integer helper operations passed through the standalone HID profile. | SDK Edwards point multiplication with Monocypher scalar/SHA-512 code and deterministic re-signing with signature comparison. |
-| Shared XIP services | P-256 public/sign/verify/ECDH, SHA-256 and HMAC each matched six host-checked public vectors. | ABI 3 shares driver code while the application owns its operands, contexts and authorization state. |
+| Ed25519 | RFC 8032 and additional public vectors passed. Complete signatures and TC32 scalar/integer helper operations passed through the standalone HID profile. | SDK Edwards point multiplication and bounded 256-bit modular multiplication/addition; fixed-count scalar normalization, software SHA-512 and deterministic re-signing with signature comparison. |
+| Shared XIP services | P-256 public/sign/verify/ECDH, SHA-256 and HMAC each matched six host-checked public vectors. | The shared runtime provides driver code while the application owns its operands, contexts and authorization state. |
 | Operand cleanup | Public markers were cleared from 16 AES key bytes and both 80-word PKE operand banks; reserved gaps were preserved. | Cleanup is explicit and checked after operations and at lifecycle boundaries. |
 | Returned stack | A 128-byte public marker in returned stack space was cleared. | Clear inactive stack space; active contexts are erased by their owners. |
 | Timer domains | Gating CLK1 bit 0 stopped STimer. Releasing it restored progress; the retained-domain trial advanced 76,472 ticks. | Preserve CLK1/RST1 bits 0 and 1. Disable RF TX/RX, IRQ and DMA separately; RF state readback was `0x45` (TRX off). |

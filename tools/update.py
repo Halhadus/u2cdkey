@@ -20,20 +20,21 @@ class Hid:
         self.cid=0xffffffff;self.stage="ctaphid_init"
         try:
             nonce=os.urandom(8);reply=self.call(6,nonce,timeout=init_timeout)
-            if len(reply)!=17 or reply[:8]!=nonce:raise RuntimeError('Invalid HID initialization')
+            if len(reply)<17 or reply[:8]!=nonce or int.from_bytes(reply[8:12],'big') in (0,0xffffffff):raise RuntimeError('Invalid HID initialization')
             self.cid=int.from_bytes(reply[8:12],'big');self.stage='ready'
         except BaseException as error:
             error.stage=self.stage;self.close();raise
     def close(self):
         if self.fd>=0:os.close(self.fd);self.fd=-1
     def call(self,command,data=b'',timeout=30):
-        if len(data)>1024: raise ValueError('HID message too large')
+        if len(data)>2048: raise ValueError('HID message too large')
         cmd=command|128;packets=[struct.pack('>IBH',self.cid,cmd,len(data))+data[:57]];offset=57;seq=0
         while offset<len(data): packets.append(struct.pack('>IB',self.cid,seq)+data[offset:offset+59]);offset+=59;seq+=1
         end=time.monotonic()+timeout
         for packet in packets:
             while True:
-                if not select.select([], [self.fd], [], max(0,end-time.monotonic()))[1]:raise TimeoutError('HID write timeout')
+                left=end-time.monotonic()
+                if left<=0 or not select.select([], [self.fd], [], left)[1]:raise TimeoutError('HID write timeout')
                 try:written=os.write(self.fd,b'\0'+packet.ljust(64,b'\0'))
                 except BlockingIOError:continue
                 if written!=65:raise RuntimeError('Short HID write')
@@ -50,7 +51,7 @@ class Hid:
             if total is None:
                 if packet[4]!=cmd: continue
                 total=int.from_bytes(packet[5:7],'big')
-                if total>1104: raise RuntimeError('Oversized HID response')
+                if total>2128: raise RuntimeError('Oversized HID response')
                 out+=packet[7:]
             else:
                 if packet[4]!=seq: raise RuntimeError('HID continuation mismatch')

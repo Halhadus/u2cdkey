@@ -59,9 +59,9 @@ This operation removes resident and non-resident credentials: the empty store ge
 
 ## Layout and shared runtime
 
-Layout 8 uses a 28 KiB root, 52 KiB application and 32 KiB store. ABI 3 shares USB, Flash, power-management and stateless helper code together with PKE/HMAC/SHA-256 services. Protocol callbacks, authorization, PIN state and storage remain application-owned. Application manifests bind the ABI, 512-byte vector prefix and shared-build identity. An incompatible application is rejected before erase. Update the root and application together in an owner-signed full image when the shared services or their addresses change.
+The Flash layout uses a 28 KiB root, 52 KiB application and 32 KiB store. The shared runtime provides USB, Flash, power-management and stateless helper code together with PKE/HMAC/SHA-256 services. Protocol callbacks, authorization, PIN state and storage remain application-owned. Application manifests bind the ABI, 512-byte vector prefix and shared-build identity. An incompatible application is rejected before erase. Update the root and application together in an owner-signed full image when the shared services or their addresses change.
 
-Storage schema 7 contains the encrypted metadata state and PIN-policy fields. Preserve-state mode requires the supported layout and schema. Use a clean `--replace-all` full image when replacing the layout.
+Storage schema 1 contains the encrypted metadata state and PIN-policy fields. Preserve-state mode requires the supported layout and schema. Use a clean `--replace-all` full image when replacing the layout.
 
 ## Owner/key/layout changes
 

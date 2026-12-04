@@ -27,7 +27,7 @@ int usb_configured=1;
 #endif
 static uint8_t flash_bytes[0x20000];
 static uint32_t clock_ms;
-static unsigned erases[32],programs;
+static unsigned erases[32],programs,read_fault_start,read_fault_length;
 static long budget=-1;
 static int signing_fault;
 static unsigned ed_sign_fault_pass,ed_sign_calls;
@@ -80,11 +80,12 @@ void ctap_test_power_cycle(void);
 #else
 void ctap_test_power_cycle(void) {}
 #endif
-void host_init(void) { memset(flash_bytes,255,sizeof(flash_bytes));memset(erases,0,sizeof(erases));programs=0;clock_ms=0;budget=-1;signing_fault=0;host_ed_sign_fault(0);boot_status=0;crypto_fault=recovery_mode=0;wipe(owner_public_key,64);update_host_reset();session_reset();ctap_test_power_cycle();storage_load(); }
+void host_init(void) { memset(flash_bytes,255,sizeof(flash_bytes));memset(erases,0,sizeof(erases));programs=read_fault_length=0;clock_ms=0;budget=-1;signing_fault=0;host_ed_sign_fault(0);boot_status=0;crypto_fault=recovery_mode=0;wipe(owner_public_key,64);update_host_reset();session_reset();ctap_test_power_cycle();storage_load(); }
 void host_reboot(void) { clock_ms=0;budget=-1;signing_fault=0;host_ed_sign_fault(0);boot_status=0;crypto_fault=recovery_mode=0;update_host_reset();session_reset();ctap_test_power_cycle();storage_load(); }
 void host_budget(long bytes) { budget=bytes; }
 static int consume(void) { if(!budget) return 0;if(budget>0) budget--;return 1; }
-int flash_read_safe(unsigned a,void *p,unsigned n) { if(a>sizeof(flash_bytes) || n>sizeof(flash_bytes)-a) return 0;memcpy(p,flash_bytes+a,n);return 1; }
+void host_read_fault(unsigned a,unsigned n) { read_fault_start=a;read_fault_length=n; }
+int flash_read_safe(unsigned a,void *p,unsigned n) { if(a>sizeof(flash_bytes) || n>sizeof(flash_bytes)-a || (n && read_fault_length && a<read_fault_start+read_fault_length && read_fault_start<a+n)) return 0;memcpy(p,flash_bytes+a,n);return 1; }
 int flash_erase_safe(unsigned a) { if(a-HOST_FLASH_LOW>=HOST_FLASH_HIGH-HOST_FLASH_LOW || (a&4095)) return 0;erases[a/4096]++;for(unsigned i=0;i<4096;i++) { if(!consume()) return 0;flash_bytes[a+i]=255; }return 1; }
 int flash_write_safe(unsigned a,const void *p,unsigned n) { if(a-HOST_FLASH_LOW>=HOST_FLASH_HIGH-HOST_FLASH_LOW || n>HOST_FLASH_HIGH-a) return 0;programs++;const uint8_t *s=p;for(unsigned i=0;i<n;i++) { if(!consume() || (flash_bytes[a+i]&s[i])!=s[i]) return 0;flash_bytes[a+i]&=s[i]; }return 1; }
 void host_load(unsigned a,const void *p,unsigned n) { if(a<=sizeof(flash_bytes) && n<=sizeof(flash_bytes)-a) memcpy(flash_bytes+a,p,n); }

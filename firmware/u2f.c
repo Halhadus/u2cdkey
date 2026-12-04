@@ -26,9 +26,9 @@ unsigned u2f_request(const uint8_t *in,unsigned n,uint8_t *out) {
 reg_cleanup: wipe(q,64);wipe(attest_key,32);wipe(attest_q,64);wipe(h,32);wipe(raw,64);wipe(signed_data,sizeof(signed_data));wipe(c,sizeof(*c));if(sw!=0x9000) len=0;goto done;
     }
     if(in[1]==2) {
-        if(lc!=65+CREDENTIAL_ID_SIZE || data[64]!=CREDENTIAL_ID_SIZE || (in[2]!=3 && in[2]!=7 && in[2]!=8)) { sw=0x6a80;goto done; }Credential value;Credential *c=&value;
-        if(!credential_open(data+65,CREDENTIAL_ID_SIZE,data+32,c) || c->protection>1 || c->algorithm) { wipe(c,sizeof(*c));sw=0x6a80;goto done; }if(in[2]==7) { wipe(c,sizeof(*c));sw=0x6985;goto done; }
-        uint8_t signed_data[69],h[32],raw[64];out[0]=in[2]==3?1:0;uint32_t counter;if(!credential_counter(&counter)) { sw=0x6581;goto auth_cleanup; }putbe32(out+1,counter);
+        if(lc<66 || lc!=65u+data[64] || (in[2]!=3 && in[2]!=7 && in[2]!=8)) { sw=0x6a80;goto done; }Credential value;Credential *c=&value;
+        if(!credential_open(data+65,data[64],data+32,c) || c->protection>1 || c->algorithm) { wipe(c,sizeof(*c));sw=0x6a80;goto done; }if(in[2]==7) { wipe(c,sizeof(*c));sw=0x6985;goto done; }
+        uint8_t signed_data[69],h[32],raw[64];out[0]=in[2]==3?1:0;uint32_t counter=0;if(!(c->id[2]&32) && !credential_counter(&counter)) { sw=0x6581;goto auth_cleanup; }putbe32(out+1,counter);
         memcpy(signed_data,data+32,32);memcpy(signed_data+32,out,5);memcpy(signed_data+37,data,32);hash256(signed_data,69,h);if(!p256_sign(c->private_key,h,raw)) { sw=0x6581;goto auth_cleanup; }len=5+signature_der(raw,out+5);
 auth_cleanup: wipe(c,sizeof(*c));wipe(signed_data,sizeof(signed_data));wipe(h,32);wipe(raw,64);goto done;
     }sw=0x6d00;

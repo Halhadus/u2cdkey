@@ -7,7 +7,8 @@
 #endif
 uint8_t sim_ptr[8],sim_ctrl[8],sim_addr[8],sim_max;
 static uint8_t fifo[8][64],tx[8][64],tx_size[8],pending[8],ctrl_fifo[8],ctrl_tx[8];
-static unsigned cancel_cid,cancel_countdown;
+static unsigned cancel_countdown;
+static uint8_t scheduled_packet[64];
 static unsigned irq_source,ctrl_irq,eps_irq,ctrl_pos,ctrl_len,ctrl_ack;
 unsigned irq_get_src(void) { return irq_source; }
 void irq_clr_sel_src(unsigned mask) { irq_source&=~mask; }
@@ -37,5 +38,6 @@ int sim_out(unsigned ep,const uint8_t *p,unsigned n) { if((ep!=5 && ep!=6) || n>
 unsigned sim_take(unsigned ep,uint8_t *p) { if(ep>=8 || !pending[ep]) return 0;unsigned n=tx_size[ep];memcpy(p,tx[ep],n);pending[ep]=0;sim_ctrl[ep]=0;eps_irq|=BIT(ep);return n+1; }
 void sim_bus_reset(void) { irq_source|=FLD_IRQ_USB_RST_EN;memset(pending,0,8);usb_poll_key(); }
 
-void sim_schedule_cancel(unsigned cid,unsigned polls) { cancel_cid=cid;cancel_countdown=polls; }
-void usb_sim_poll_hook(void) { if(!cancel_countdown || !usb_is_executing() || --cancel_countdown) return;memset(fifo[5],0,64);putbe32(fifo[5],cancel_cid);fifo[5][4]=0x91;sim_ptr[5]=64;sim_ctrl[5]=0;eps_irq|=BIT(5); }
+void sim_schedule_hid(const uint8_t *packet,unsigned polls) { memcpy(scheduled_packet,packet,64);cancel_countdown=polls; }
+void sim_schedule_cancel(unsigned cid,unsigned polls) { memset(scheduled_packet,0,64);putbe32(scheduled_packet,cid);scheduled_packet[4]=0x91;cancel_countdown=polls; }
+void usb_sim_poll_hook(void) { if(!cancel_countdown || !usb_is_executing() || --cancel_countdown) return;memcpy(fifo[5],scheduled_packet,64);sim_ptr[5]=64;sim_ctrl[5]=0;eps_irq|=BIT(5); }

@@ -13,9 +13,9 @@ from sign import verify
 
 LIB=None
 def raw_call(name,data):
-    source=ctypes.create_string_buffer(data or b'\0');target=ctypes.create_string_buffer(b'\xa5'*1152,1152)
+    source=ctypes.create_string_buffer(data or b'\0');target=ctypes.create_string_buffer(b'\xa5'*2176,2176)
     n=getattr(LIB,name)(source,len(data),target)
-    if not 0<=n<=1104 or target.raw[1104:]!=b'\xa5'*48: raise AssertionError('Firmware output exceeded capacity')
+    if not 0<=n<=2128 or target.raw[2128:]!=b'\xa5'*48: raise AssertionError('Firmware output exceeded capacity')
     return target.raw[:n]
 def ctap(command,data=None): return raw_call('ctap_request',bytes([command])+(cbor2.dumps(data,canonical=True) if data is not None else b''))
 def decoded(result):
@@ -48,7 +48,7 @@ def ga(credential=None,rp='example.com',token=None,extension=None):
     if extension: request[4]={'hmac-secret':extension}
     result=decoded(ctap(2,request));return result,digest
 def signed_manifest(key,image,version):
-    protected=b'\xa1\x01\x26';payload=cbor2.dumps({1:1,2:version,3:0x9000,4:len(image),5:hashlib.sha256(image).digest(),7:3,8:(int.from_bytes(image[12:14],"little")*16),9:b"\x42"+bytes(31)},canonical=True)
+    protected=b'\xa1\x01\x26';payload=cbor2.dumps({1:1,2:version,3:0x9000,4:len(image),5:hashlib.sha256(image).digest(),7:1,8:(int.from_bytes(image[12:14],"little")*16),9:b"\x42"+bytes(31)},canonical=True)
     r,s=utils.decode_dss_signature(key.sign(cbor2.dumps(['Signature1',protected,b'',payload],canonical=True),ec.ECDSA(hashes.SHA256())))
     return cbor2.dumps([protected,{},payload,r.to_bytes(32,'big')+s.to_bytes(32,'big')],canonical=True)
 def update(data): return raw_call('update_request',data)

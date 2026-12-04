@@ -11,21 +11,21 @@ The implemented feature matrix is in [README](../README.md). This catalog record
 | Canonical P-256 inputs | Reject coordinates outside the prime field and invalid signature scalars before elliptic-curve operations; retain curve verification. |
 | ECDH output validation | Reject an all-zero result and clear failed output buffers. |
 | Direct RBG and DRBG lifecycle | Retain direct entropy reads and HMAC-DRBG; extend repetition detection across reseeds and clear failed generator state. |
-| Flash protection policy | Cover the complete application with the supported 96 KiB BP setting. Retain five journal sectors; scoped writers handle the protected first journal sector. |
+| Flash protection policy | Cover the complete application with the supported 96 KiB BP setting. Retain six journal sectors; scoped writers handle the protected first two journal sectors. |
 | Flash bounds and verification | Reject wrapping/unaligned/unauthorized writes, check erase/program results, restore BP after failure and wipe verification buffers. |
 | Sector-buffered application transfer | Keeps the signed application update format; buffer one 4 KiB sector to reduce repeated status-register changes. |
 | Crypto and interface lifecycle | Cleanup before handoff/suspend and after bus reset; reapply volatile interface controls after wake. |
 | GetInfo encoding | Pre-encode constant CBOR fields while preserving runtime PIN/policy/capacity values. |
 | Reset transport metadata | Report USB as a reset-capable transport using the standard GetInfo field. |
 | Compiler/linker size tuning | Keep only measured improvements that pass layout, protocol and crypto checks. |
-| Integrated regression and receiver tests | Add public-vector boundary cases, MMIO cleanup/gating models, interrupted update coverage and a Lab-based test package. |
+| Integrated regression and receiver tests | Public-vector boundary cases, MMIO cleanup/gating models, interrupted update checks and receiver tests. |
 | SDK integer helper sections | Keep the existing division helper bodies; put independent functions in separate sections so unused multiply helpers can be discarded. |
 | SHA-512 round body | Share one round body with the original 80 rounds, constants and 16-word schedule. Streaming/reference and Ed25519 tests cover the adaptation. |
 | Maintenance transfer buffering | Use the same sector buffer for application and full-update agent uploads, including a partial final agent sector. |
-| SDK PKE driver | P-256 ECDSA/ECDH and Edwards scalar-base operations use the SDK accelerator driver. Each entry enables its domain and clears operands at completion; generated signatures are checked. |
+| SDK PKE driver | P-256 ECDSA/ECDH and Edwards scalar-base use the SDK accelerator driver. Ed25519 scalar multiplication/addition use bounded PKE commands. Each entry enables its domain and clears operands at completion; generated signatures are checked. |
 | PIN complexity and policy URL | Standard configuration, Unicode repeated/sequential pattern rejection, force-change, policy metadata and RP-limited extension disclosure; disabled by default. |
 | encIdentifier / encCredStoreState | Encrypted identifier/store-state fields, separate persistent tokens and transactional generation tracking are implemented. Autofill depends on the platform client. |
-| Cross-image driver ABI | ABI 3 shares USB, Flash, power-management and SDK PKE/HMAC/SHA-256 code. Protocol callbacks, PIN state and storage remain application-owned. Application manifests bind the ABI, vector prefix and shared-build identity before erase. |
+| Cross-image driver ABI | The shared runtime provides USB, Flash, power-management and SDK PKE/HMAC/SHA-256 code. Protocol callbacks, PIN state and storage remain application-owned. Application manifests bind the ABI, vector prefix and shared-build identity before erase. |
 | General AES DMA API | Bounded Lab AES-DMA checks remain available. Production metadata uses a bounded AES-128 operation with software cross-check; there is no raw DMA command in the authenticator. |
 | Deep-sleep/retention diagnostics | Bounded deep-sleep/32 KiB retention probes are included. Normal USB operation uses suspend/core wake and a 5 ms timer fallback. |
 | thirdPartyPayment | Authenticated flags for resident/non-resident credentials, assertion results and Credential Management. |
@@ -60,7 +60,7 @@ The implemented feature matrix is in [README](../README.md). This catalog record
 
 ## Software candidates and deliberate exclusions
 
-| Capability | Reason / next step |
+| Capability | Constraints |
 | --- | --- |
 | Immutable owner bootloader / ROM trust anchor | Not selected. Owner-authorized replacement of the bootloader, trust key and complete Flash layout is part of the update interface. |
 | Mandatory boot-time PIN unlock / PIN-only credential decryption | Not selected. The standard CTAP ClientPIN/UV flow is retained; a separate unlock command would change normal startup and no-UV operations. |
@@ -73,13 +73,11 @@ The implemented feature matrix is in [README](../README.md). This catalog record
 | RF/BLE/hybrid, audio, external GPIO/serial/smartcard fixtures | Peripheral capability does not itself supply an authenticator application. The USB key keeps unrelated interfaces disabled. |
 | uvCountSinceLastPinEntry | Describes built-in UV attempts; this receiver has no biometric/on-device UV method. Do not fabricate a PIN-operation counter under that name. |
 | Signing preview and ARKG | U2CDKey does not expose a compatible application or derived-key namespace. `thirdPartyPayment` is implemented separately. |
-| Full CTAP 2.3 advertisement | Selected extensions alone do not establish complete CTAP 2.3 behavior/conformance. |
-| Standard vendor-command discovery | Possible CTAP configuration addition; the signed update transport exists, while standard vendor-command discovery is not exposed. |
-| FIDO over CCID | Possible transport work, but requires descriptors, APDU routing and host interoperability; HID remains supported. |
-| OATH HOTP/TOTP | Possible software application; requires an OATH APDU interface, independent secret storage/authorization and time handling. |
-| OpenPGP, PIV | Separate applications with key isolation, administration, algorithm and transport requirements; not ruled out solely for storage. |
-| SSH/disk-unlock/browser PRF and AppID integration coverage | Existing FIDO/hmac-secret primitives remain. Client and boot-environment integration tests are separate from MCU capability. |
-| Passkey export/import and backup/synchronization | Requires a defined standard, explicit authorization and a threat model for exported secrets; Flash backups are not a passkey export format. |
+| FIDO over CCID | Not implemented in the current firmware budget; requires additional descriptors and APDU routing. USB HID is available. |
+| OATH HOTP/TOTP | The additional protocol and secret storage exceed the available Flash budget on this 128 KiB target; support is not expected. |
+| OpenPGP, PIV | Deferred because their transport, administration and key/certificate handling exceed the available Flash budget. Support is unlikely on this hardware. |
+| SSH/disk-unlock and AppID client integration | FIDO operations are available to compatible clients. Disk unlock and AppID routing depend on the host software. |
+| Encrypted credential archives | A PIN-authorized native format preserves portable credential material and extensions. Device-bound credentials keep their original counter policy; no synchronization service is provided. |
 | Manufacturer/enterprise attestation and public serial identity | Requires certificate/provisioning policy and privacy review; existing self-attestation remains. |
 | Certification and physical extraction resistance | Testing and software hardening do not confer FIDO/FIPS certification or secure-element properties. |
 | Packed RAM index | Measured 520-byte SRAM reduction costs 208 additional application Flash bytes. The original index leaves more application Flash available. |

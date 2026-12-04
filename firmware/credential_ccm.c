@@ -12,3 +12,6 @@ int credential_ccm(int encrypt,const uint8_t key[32],const uint8_t rp[32],const 
     counter[15]=0;block(&c,counter);for(unsigned i=0;i<16;i++) expected[i]=y[i]^counter[i];if(encrypt) memcpy(tag,expected,16);else ok=equal(tag,expected,16);
 done: if(!ok) wipe(output,32);wipe(&c,sizeof(c));wipe(y,16);wipe(counter,16);wipe(stream,16);wipe(aad,sizeof(aad));wipe(expected,16);return ok;
 }
+
+#include "mbedtls/ccm.h"
+int ccm_bytes(int enc,const uint8_t key[32],const void *nonce,unsigned nn,const void *aad,unsigned an,const void *input,unsigned n,void *output,uint8_t tag[16]) { mbedtls_ccm_context ctx;mbedtls_ccm_init(&ctx);int status=mbedtls_ccm_setkey(&ctx,MBEDTLS_CIPHER_ID_AES,key,256);if(!status) status=enc?mbedtls_ccm_encrypt_and_tag(&ctx,n,nonce,nn,aad,an,input,output,tag,16):mbedtls_ccm_auth_decrypt(&ctx,n,nonce,nn,aad,an,input,output,tag,16);mbedtls_ccm_free(&ctx);if(status && !enc) wipe(output,n);return !status; }

@@ -9,6 +9,8 @@ import support as t
 import test_protocols as v
 import test_extensions as x
 class MetadataTests(unittest.TestCase):
+    def test_empty_min_pin_rp_list_retains_existing_policy(self):
+        v.setpin();tok=v.token(permissions=32,rp=None);t.decoded(v.config(tok,3,{2:['example.com']}));t.decoded(v.config(tok,3,{2:[]}));token=v.token();_,_,r,_=x.register(algorithm=-7,token=token,extensions={'minPinLength':True});stream=io.BytesIO(r[2][119:]);cbor2.load(stream);self.assertEqual(cbor2.load(stream)['minPinLength'],4)
     @classmethod
     def setUpClass(cls):cls.lib=ctypes.CDLL(str(build()));x.APP=cls.lib
     def setUp(self):v.init(self.lib)

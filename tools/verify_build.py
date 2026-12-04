@@ -84,9 +84,9 @@ def verify(folder):
     root=(folder/'root/image.bin').read_bytes();floor_offset=roots['_rstored_']+roots['shared_stack_floor']-roots['_retention_data_start_']
     if int.from_bytes(root[floor_offset:floor_offset+4],'little')!=roots['_end_bss_']:raise ValueError('Root stack floor initializer mismatch')
     root=(folder/'root/image.bin').read_bytes();api=struct.unpack_from('<20I',root,0x2c00)
-    if api[:4]!=(0x31523255,3,80,0x2c00) or any(not a&1 or not 0x2c50<=a&~1<len(root) for a in api[4:]):raise ValueError('Shared runtime table/address bounds')
+    if api[:4]!=(0x31523255,1,80,0x2c00) or any(not a&1 or not 0x2c50<=a&~1<len(root) for a in api[4:]):raise ValueError('Shared runtime table/address bounds')
     if result['root']['startup_copy_bytes']>0x2c00 or result['application']['startup_copy_bytes']>0x2800:raise ValueError('Shared XIP/copy prefix overlap')
-    result['shared_runtime']={'version':3,'table_address':hex(0x2c00),'caller_owned_contexts':True,'function_addresses':[hex(a) for a in api[4:]],'mutable_static_bytes':12,'shared_scratch_address':'0x840200'}
+    result['shared_runtime']={'version':1,'table_address':hex(0x2c00),'caller_owned_contexts':True,'function_addresses':[hex(a) for a in api[4:]],'mutable_static_bytes':12,'shared_scratch_address':'0x840200'}
     identity=next(s for s in result['root']['sections'] if s['section']=='.shared_id');offset=int(identity['vma'],16);unsigned=bytearray(root);identifier=unsigned[offset:offset+32];unsigned[offset:offset+32]=bytes(32);version_offset=roots['root_callbacks']+28;unsigned[version_offset:version_offset+4]=bytes(4)
     if identifier.hex()!=meta.get('shared_build_id') or hashlib.sha256(unsigned).digest()!=identifier:raise ValueError('Shared build identity mismatch')
     bundle=(folder/'bundle.bin').read_bytes()

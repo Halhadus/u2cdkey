@@ -47,7 +47,7 @@ def bind(elf,raw,tc):
 
 def compile_cached(tc,flags,source,obj,work,public,tree,cache):
     import hashlib,json,os
-    cache.mkdir(parents=True,exist_ok=True);normalized=[str(x).replace(str(work),'<generated>') for x in flags];key=hashlib.sha256(json.dumps([tree,public.hex(),source.name,normalized,hashlib.sha256(source.read_bytes()).hexdigest()],sort_keys=True).encode()).hexdigest();saved=cache/(key+'.o')
+    cache.mkdir(parents=True,exist_ok=True);normalized=[str(x).replace(str(work),'<generated>') for x in flags];key=hashlib.sha256(json.dumps([tree,public.hex(),source.name,normalized,hashlib.sha256(source.read_bytes()).hexdigest(),subprocess.check_output([str(tc/'tc32-elf-gcc'),'--version']).decode()],sort_keys=True).encode()).hexdigest();saved=cache/(key+'.o')
     if not saved.exists():
         subprocess.run([str(tc/'tc32-elf-gcc'),*flags,'-c',str(source),'-o',str(obj)],check=True);temporary=saved.with_name(saved.name+'.'+str(os.getpid()));temporary.write_bytes(obj.read_bytes());temporary.replace(saved)
     else:obj.write_bytes(saved.read_bytes())

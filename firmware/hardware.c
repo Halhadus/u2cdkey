@@ -44,9 +44,9 @@ int hardware_aes128(const uint8_t key[16],const uint8_t in[16],uint8_t out[16]) 
 #elif defined(HARDWARE_MODEL)
     (void)key;(void)in;(void)out;return 0;
 #else
-    unsigned rst=read_reg8(0x61),clk=read_reg8(0x64),start=clock_time(),words=0;write_reg8(0x64,clk|16);write_reg8(0x61,rst|16);write_reg8(0x61,rst&~16);reg_aes_ctrl&=~FLD_AES_CTRL_CODEC_TRIG;for(unsigned i=0;i<16;i++) reg_aes_key(i)=key[i];
-    while((reg_aes_ctrl&FLD_AES_CTRL_DATA_FEED) && words<4 && !clock_time_exceed(start,1000)) { reg_aes_data=le32(in+4*words);words++; }
-    while(!(reg_aes_ctrl&FLD_AES_CTRL_CODEC_FINISHED) && !clock_time_exceed(start,1000)) {}int ok=words==4 && (reg_aes_ctrl&FLD_AES_CTRL_CODEC_FINISHED);if(ok) for(unsigned i=0;i<4;i++) putle32(out+4*i,reg_aes_data);if(!hardware_crypto_clear()) ok=0;write_reg8(0x61,rst);write_reg8(0x64,clk);if(!ok) wipe(out,16);return ok;
+    unsigned rst=read_reg8(0x61),clk=read_reg8(0x64),start=clock_time(),words=0,polls=0;write_reg8(0x64,clk|16);write_reg8(0x61,rst|16);write_reg8(0x61,rst&~16);reg_aes_ctrl&=~FLD_AES_CTRL_CODEC_TRIG;for(unsigned i=0;i<16;i++) reg_aes_key(i)=key[i];
+    while((reg_aes_ctrl&FLD_AES_CTRL_DATA_FEED) && words<4 && !clock_time_exceed(start,1000) && polls++<10000) { reg_aes_data=le32(in+4*words);words++; }
+    while(!(reg_aes_ctrl&FLD_AES_CTRL_CODEC_FINISHED) && !clock_time_exceed(start,1000) && polls++<20000) {}int ok=words==4 && (reg_aes_ctrl&FLD_AES_CTRL_CODEC_FINISHED);if(ok) for(unsigned i=0;i<4;i++) putle32(out+4*i,reg_aes_data);if(!hardware_crypto_clear()) ok=0;write_reg8(0x61,rst);write_reg8(0x64,clk);if(!ok) wipe(out,16);return ok;
 #endif
 }
 #if defined(U2C_COMMON_ROOT) && !defined(HOST_TEST)
@@ -80,5 +80,10 @@ unsigned hardware_health(uint8_t *out) {
 #ifndef HOST_TEST
     fields[6]=read_reg8(0x60);fields[7]=read_reg8(0x63);fields[8]=read_reg8(0x61);fields[9]=read_reg8(0x64);fields[10]=read_reg8(0x62);fields[11]=read_reg8(0x65);fields[12]=read_reg8(0xb1);fields[13]=analog_read(0x44);
 #endif
-    for(unsigned i=0;i<14;i++) putle32(out+4*i,fields[i]);return sizeof(fields);
+    for(unsigned i=0;i<14;i++) putle32(out+4*i,fields[i]);
+#if defined(U2C_COMMON_APP) && !defined(HOST_TEST)
+    extern unsigned ed_scalar_status;putle32(out+56,ed_scalar_status);return 60;
+#else
+    return sizeof(fields);
+#endif
 }

@@ -35,9 +35,9 @@ int p256_point_canonical(const uint8_t q[64]) {
 }
 #ifndef HOST_TEST
 static int entropy(uint8_t out[48]) {
-    static uint32_t previous_word;static unsigned have_previous;uint8_t raw[192];uint32_t prev=previous_word,start=clock_time();unsigned ones=0,done=0;
+    static uint32_t previous_word;static unsigned have_previous;uint8_t raw[192];uint32_t prev=previous_word,start=clock_time();unsigned ones=0,done=0,polls=0;
     uint8_t rst=read_reg8(0x62),clk=read_reg8(0x65);write_reg8(0x62,rst&~8);write_reg8(0x65,clk|8);write_reg8(0x4400,0x1e);write_reg32(0x4404,0);write_reg8(0x4400,0x1f);
-    while(done<sizeof(raw)) { if(read_reg32(0x4408)&1) { uint32_t v=read_reg32(0x440c);if(((done || have_previous) && v==prev) || v==0 || v==0xffffffffu) break;prev=v;previous_word=v;have_previous=1;memcpy(raw+done,&v,4);done+=4;for(unsigned j=0;j<32;j++) ones+=(v>>j)&1; }
+    while(done<sizeof(raw) && polls++<1000000u) { if(read_reg32(0x4408)&1) { uint32_t v=read_reg32(0x440c);if(((done || have_previous) && v==prev) || v==0 || v==0xffffffffu) break;prev=v;previous_word=v;have_previous=1;memcpy(raw+done,&v,4);done+=4;for(unsigned j=0;j<32;j++) ones+=(v>>j)&1; }
         else if(clock_time_exceed(start,200000)) break;wd_clear(); }
     write_reg8(0x4400,0x1e);write_reg8(0x65,clk);write_reg8(0x62,rst);
     int ok=done==sizeof(raw) && ones>512 && ones<1024;

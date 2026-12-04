@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Regression for report5: check executable startup literals against ELF load segments."""
+"""Check executable startup literals against ELF load segments."""
 import json,struct,unittest
 from pathlib import Path
 from verify import startup_layout

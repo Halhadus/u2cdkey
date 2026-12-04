@@ -10,7 +10,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 import sign
 class SigningTests(unittest.TestCase):
     def setUp(self):
-        self.key=ec.derive_private_key(1,ec.SECP256R1());image=bytearray(0xd000);image[12:14]=b'\x20\0';self.image=bytes(image);self.identity=b'\x42'+bytes(31);self.payload={1:1,2:1,3:0x9000,4:len(image),5:hashlib.sha256(image).digest(),7:3,8:512,9:self.identity}
+        self.key=ec.derive_private_key(1,ec.SECP256R1());image=bytearray(0xd000);image[12:14]=b'\x20\0';self.image=bytes(image);self.identity=b'\x42'+bytes(31);self.payload={1:1,2:1,3:0x9000,4:len(image),5:hashlib.sha256(image).digest(),7:1,8:512,9:self.identity}
     def verify(self,payload,expected=None,image=None):return sign.verify(sign.cose_sign(self.key,payload),image or self.image,self.key.public_key(),expected)
     def test_matching_shared_identity_and_vector_prefix(self):self.assertEqual(self.verify(self.payload,self.identity),1)
     def test_missing_malformed_or_foreign_identity_rejected(self):

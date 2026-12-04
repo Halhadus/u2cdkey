@@ -5,6 +5,7 @@ import ctypes,json,tempfile,unittest
 from pathlib import Path
 from unittest.mock import Mock,patch
 from fido2.hid import CTAPHID
+from fido2.ctap2 import ClientPin
 from build_host import build
 import support
 from test_device_tools import NativeDevice
@@ -18,6 +19,16 @@ class Device(NativeDevice):
     def close(self):pass
 
 class FunctionalToolsTests(unittest.TestCase):
+    def test_portable_workflow_accepts_zero_counters_and_cleans_up(self):
+        from archive import ArchiveClient
+        ArchiveClient(Device(),'123456').request(1,b'\1');runner=self.runner(4);runner.run();self.assertEqual(support.LIB.credential_count(),0);self.assertFalse(self.journal.exists());self.assertTrue(all(row['passed'] for row in self.report['checks'].values()))
+    def test_portable_zero_counter_does_not_mask_nonportable_rollback(self):
+        from archive import ArchiveClient
+        runner=self.runner();runner.prepare();ordinary=runner.create('counter.invalid',b'a');runner.assertion(ordinary);ArchiveClient(Device(),'123456').request(1,b'\1');portable=runner.create('counter.invalid',b'b');runner.assertion(portable);runner.assertion(portable)
+        digest=bytes(32);result=runner.ctap.get_assertion(ordinary['rp']['id'],digest,[{'type':'public-key','id':ordinary['cid']}],**runner.args(digest,ClientPin.PERMISSION.GET_ASSERTION,ordinary['rp']['id']))
+        runner.counter=result.auth_data.counter
+        with self.assertRaisesRegex(AssertionError,'counter did not increase'):runner.verify(ordinary,result,digest)
+        runner.cleanup()
     def setUp(self):
         support.LIB.host_init();support.set_pin();self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.journal=Path(self.temp.name)/'journal.json';self.report={'checks':{}}
     def runner(self,capacity=64):

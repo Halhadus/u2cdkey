@@ -24,7 +24,7 @@ def verify(data,image,public,shared_build_id=None):
     if len(data)>512:raise ValueError('Application authorization exceeds root manifest limit')
     obj=cbor2.loads(data);payload=cbor2.loads(obj[2]);signer=delegation(payload[6],public) if 6 in payload else public;payload=cose_verify(data,signer)
     if payload.get(1)!=1 or not 0<payload.get(2,0)<=0xffffffff or payload.get(3)!=0x9000 or payload.get(4)!=0xd000 or len(image)!=0xd000 or payload.get(5)!=hashlib.sha256(image).digest():raise ValueError('Manifest/image mismatch')
-    if payload.get(7)!=3 or payload.get(8)!=(int.from_bytes(image[12:14],'little')*16) or payload[8]!=512:raise ValueError('Shared runtime ABI/prefix mismatch')
+    if payload.get(7)!=1 or payload.get(8)!=(int.from_bytes(image[12:14],'little')*16) or payload[8]!=512:raise ValueError('Shared runtime ABI/prefix mismatch')
     if not isinstance(payload.get(9),bytes) or len(payload[9])!=32 or shared_build_id is not None and payload[9]!=shared_build_id:raise ValueError('Shared build identity mismatch')
     return payload[2]
 
@@ -58,7 +58,7 @@ def main():
     if not meta.get('common_runtime') or len(shared_id)!=32 or meta.get('bundle_sha256')!=hashlib.sha256(image).hexdigest():raise ValueError('Application build manifest does not match the image')
     key=serialization.load_pem_private_key(a.key.read_bytes(),getpass.getpass('Private signing key passphrase: ').encode())
     if not isinstance(key,ec.EllipticCurvePrivateKey) or not isinstance(key.curve,ec.SECP256R1): raise ValueError('Owner key must be P-256')
-    payload={1:1,2:a.version,3:0x9000,4:len(image),5:hashlib.sha256(image).digest(),7:3,8:int.from_bytes(image[12:14],"little")*16};root=key.public_key()
+    payload={1:1,2:a.version,3:0x9000,4:len(image),5:hashlib.sha256(image).digest(),7:1,8:int.from_bytes(image[12:14],"little")*16};root=key.public_key()
     payload[9]=shared_id
     if a.certificate:
         if not a.root_public:raise ValueError('--root-public required with --certificate')

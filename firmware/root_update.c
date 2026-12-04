@@ -47,7 +47,7 @@ unsigned update_request(const uint8_t *in,unsigned n,uint8_t *out) {
         uint8_t digest[32],old[32];unsigned version,floor,address,generation;
         if(!signed_manifest(in+1,n-1,digest,&version) || !manifest_generation(in+1,n-1,&generation)) { out[0]=0x27;return 1; }
         int have=root_manifest(&floor,old,&address);if(have && (generation<root_generation(address) || version<floor || (version==floor && !equal(old,digest,32)))) { out[0]=0x27;return 1; }
-        unsigned target=have && address==MANIFEST_A?MANIFEST_B:MANIFEST_A;uint8_t header[8];memcpy(header,"SIG2",4);putle32(header+4,n-1);
+        unsigned target=have && address==MANIFEST_A?MANIFEST_B:MANIFEST_A;uint8_t header[8];memcpy(header,"SIG1",4);putle32(header+4,n-1);
         stay=1;active=0;bootable=0;complete=0;offset=0;wipe(update_sector,sizeof(update_sector));
         if(!flash_erase_safe(target) || !flash_write_safe(target+8,in+1,n-1) || !flash_write_safe(target,header,8)) { out[0]=0x7f;return 1; }
         /* Highest signed version is persistent before image erasure starts. */

@@ -140,11 +140,13 @@ class HidrawChannel:
         self.fd = os.open(str(dev.handle), os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC)
 
     def xfer(self, report: bytes, timeout: float = 0.5, accept=None) -> bytes | None:
-        # Protocol reports are already 64 bytes. HIDRAW includes report IDs in byte zero
-        # for numbered reports; bootloader reports have no report ID and remain untouched.
+        # Numbered protocol reports include their report ID. Linux hidraw requires
+        # an additional zero ID byte when writing an unnumbered report.
         data = bytes(report)
         if len(data) != 64:
             raise ValueError(f"expected a 64-byte HID report, got {len(data)}")
+        if not self.rid:
+            data = b"\0" + data
         try:
             written = os.write(self.fd, data)
         except PermissionError as e:

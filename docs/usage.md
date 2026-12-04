@@ -12,7 +12,7 @@ Use `./u2cdkey pin change` to change it and `./u2cdkey pin retries` to check rem
 
 ## WebAuthn and passkeys
 
-Open an account's security settings and choose the option to add a security key or passkey. Select the USB security key when the browser asks for an authenticator. The receiver appears as **U2C Key NT 10**.
+Open an account's security settings and choose the option to add a security key or passkey. Select the USB security key when the browser asks for an authenticator. The receiver appears as **U2CDKey**.
 
 User presence is automatic: a touch prompt completes without a button press. PIN requirements still follow the request and authenticator policy. Services requiring a manufacturer-trusted attestation certificate may reject the key's self-attestation.
 
@@ -45,3 +45,18 @@ Install the generated `.pub` key on the server. `ecdsa-sk` uses ES256 instead. T
 ## Linux disk unlock
 
 U2CDKey implements `hmac-secret`, which FIDO2 disk-unlock clients use to derive an unlocking secret. LUKS2 enrollment is available through [systemd-cryptenroll](https://www.freedesktop.org/software/systemd/man/latest/systemd-cryptenroll.html). Boot-time support depends on the distribution's initramfs and systemd configuration. Verify enrollment and boot-time unlock with the intended client and boot environment.
+
+## Encrypted credential archives
+
+`./u2cdkey archive info` reports the archive policy, eligible resident count and storage limits. With a standard CTAP PIN configured, `./u2cdkey archive policy --exportable on` enables backup eligibility for newly created resident credentials. Existing credentials keep their original policy. Use `off` to return to device-bound creation.
+
+```sh
+./u2cdkey archive export --output backup.u2ca
+./u2cdkey archive import --input backup.u2ca
+```
+
+Both commands request the archive passphrase and standard PIN. Keep the archive and its passphrase separately. Exported archives preserve original credential IDs, private keys, user/RP metadata, HMAC seeds and Large Blob keys. Only eligible resident credentials are enumerated; device-bound and non-discoverable credentials are not exported. Existing PINs, session tokens, owner signing authority and calibration are not copied.
+
+Imports publish atomically and reject conflicting credential IDs. An archive containing the global Large Blob array requires an empty destination authenticator. Wrong keys, damaged records and incomplete transfers do not publish imported credentials.
+
+See [archive format](archive-format.md) for the file and record representation.

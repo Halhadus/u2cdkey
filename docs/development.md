@@ -18,13 +18,13 @@ The build embeds the owner public key in the bootloader and maintenance agent. O
 | `bundle.bin` | Application padded to 53248 bytes |
 | `manifest.json` | Release identifiers, source hashes, public key and image hashes |
 | `layout-report.json` | Flash/SRAM placement checks |
-| `capacity-report.json` | Code, stack and storage budgets |
+| `code-budget.json` | Code, stack and storage budgets |
 
 `tools/verify_build.py` checks image/ELF consistency, startup data placement, memory limits and SRAM placement of Flash-writing code. The SDK commit and compiler archive hash are pinned in `tools/workspace.py`.
 
 ## Versions
 
-`firmware/release.h` defines the semantic release (`VERSION`), CTAPHID INIT firmware tuple (`FIRMWARE_VERSION`) and GetInfo build identifier (`CTAP_FIRMWARE_VERSION`). Increase the CTAP identifier for target firmware changes. CI checks it with `tools/check_version.py`.
+`firmware/release.h` defines the semantic release (`VERSION`) and its numeric representation (`FIRMWARE_VERSION`), used by CTAPHID INIT and GetInfo. Increase the release version for target firmware changes. CI checks it with `tools/check_version.py`.
 
 Signed update versions are separate positive integer counters. Application updates enforce a version/content floor. Full-Flash updates can install a different policy under owner authorization; see [updates](updates.md).
 

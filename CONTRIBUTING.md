@@ -6,4 +6,4 @@ Pull requests should explain the change and include tests for the behavior they 
 
 Use the SDK and compiler versions selected by the setup script. Keep third-party changes separate and update [SOURCES.md](SOURCES.md) when adding or modifying a dependency.
 
-Changes to the target firmware require an increase to `CTAP_FIRMWARE_VERSION` in `firmware/release.h`. Update the README feature table and relevant command examples when changing an interface or limit. Use the FIDO and COSE specifications for protocol changes; tests should cover malformed input, authorization failures and interrupted writes as well as successful requests.
+Changes to the target firmware require an increase to `FIRMWARE_VERSION` in `firmware/release.h`. Update the README feature table and relevant command examples when changing an interface or limit. Use the FIDO and COSE specifications for protocol changes; tests should cover malformed input, authorization failures and interrupted writes as well as successful requests.

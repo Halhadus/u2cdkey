@@ -18,7 +18,7 @@ APP=BOOT=AGENT=None
 ORDER=(*range(8,32),*range(1,8),0)
 def packet(key,image,agent,version=10,preserve=False):
     table=full_flash.sector_hashes(image);m={1:3 if preserve else 2,2:version,3:0,4:0x20000,5:full.sh(image),6:full.sh(agent),7:len(agent),8:full.sh(table)}
-    if preserve:m.update({9:0x16000,10:0x8000,11:7})
+    if preserve:m.update({9:0x16000,10:0x8000,11:1})
     return sign.cose_sign(key,m),table
 class RecoveryTests(unittest.TestCase):
     def setUp(self):
@@ -32,7 +32,7 @@ class RecoveryTests(unittest.TestCase):
         for index in range(8,32):
             t.LIB=AGENT;self.assertEqual(full.block(index,self.image),b'\0');snapshot=v.flash(AGENT,0,0x20000);full.authority(BOOT,self.key);BOOT.host_load(0,snapshot,len(snapshot));BOOT.host_reboot();BOOT.root_update_init(0);self.assertEqual(BOOT.root_should_stay(),1);self.assertEqual(BOOT.full_pending(),1);self.assertEqual(t.update(b'\7'+full.fixture(self.key,version=9)[0]),b'\x27')
     def test_old_pending_manifest_cannot_bind_new_agent_session(self):
-        full.authority(AGENT,self.key);full.launch(AGENT,self.m,self.a);new_m=full.fixture(self.key,version=11)[0];record=b'FUL5'+struct.pack('<I',len(new_m))+new_m;AGENT.host_load(0x7000,record,len(record));self.assertEqual(t.update(b'\7'+self.m),b'\x27');self.assertEqual(t.update(b'\7'+new_m),b'\0')
+        full.authority(AGENT,self.key);full.launch(AGENT,self.m,self.a);new_m=full.fixture(self.key,version=11)[0];record=b'FUL1'+struct.pack('<I',len(new_m))+new_m;AGENT.host_load(0x7000,record,len(record));self.assertEqual(t.update(b'\7'+self.m),b'\x27');self.assertEqual(t.update(b'\7'+new_m),b'\0')
 class PreservationTests(unittest.TestCase):
     def setUp(self):
         self.key=ec.generate_private_key(ec.SECP256R1());self.a=(BUILD/'maintenance/image.bin').read_bytes();image=bytearray(full.fixture(self.key)[2]);image[0x16000:0x1e000]=b'\xff'*0x8000;self.image=bytes(image);self.m,self.table=packet(self.key,self.image,self.a,preserve=True)
@@ -58,10 +58,12 @@ class ConformanceTests(unittest.TestCase):
         self.assertEqual(APP.credential_remaining(),64);self.assertGreaterEqual(t.decoded(t.ctap(4))[20],22)
         for i in range(5):modern.register(uid=str(i).encode())
         self.assertEqual(APP.credential_remaining(),59);v.setpin();self.assertEqual(t.decoded(v.management(v.token(permissions=4,rp=None),1))[2],59);self.assertLess(t.decoded(t.ctap(4))[20],59)
-    def test_unknown_permission_bits_cannot_be_silently_masked(self):
-        v.setpin()
+    def test_undefined_permission_bits_are_ignored_without_granting_other_permissions(self):
+        cid=modern.register(algorithm=-7,resident=False)[0];v.setpin()
         for permissions in (0x81,0x101,0x80000001,8):
-            q,k=v.agree(2);request={1:2,2:9,3:q,6:v.encrypt(2,k,hashlib.sha256(b'123456').digest()[:16]),9:permissions,10:'example.com'};self.assertEqual(t.ctap(6,request),b'\x40')
+            q,k=v.agree(2);request={1:2,2:9,3:q,6:v.encrypt(2,k,hashlib.sha256(b'123456').digest()[:16]),9:permissions,10:'example.com'};answer=t.ctap(6,request)
+            if permissions==8:self.assertEqual(answer,b'\x40');continue
+            token=v.decrypt(2,k,t.decoded(answer)[2]);self.assertEqual(v.assertion(cid,tok=token)[0][0],0x33);modern.register(uid=str(permissions).encode(),algorithm=-7,resident=False,token=token)
     def test_ga_rk_and_builtin_uv_options_and_always_uv_preflight(self):
         cid=modern.register(algorithm=-7)[0];request={1:'example.com',2:bytes(32),3:[{'type':'public-key','id':cid}],5:{'rk':False}};self.assertEqual(t.ctap(2,request),b'\x2b');request[5]={'uv':True};self.assertEqual(t.ctap(2,request),b'\x2c');v.setpin();t.decoded(v.config(v.token(permissions=32,rp=None),2));request[5]={'up':False};reply=t.decoded(t.ctap(2,request));self.assertEqual(reply[2][32]&5,0)
     def test_blob_size_errors_use_large_blob_storage_full(self):
@@ -71,7 +73,7 @@ class CleanReinstallTests(unittest.TestCase):
         key=ec.generate_private_key(ec.SECP256R1());bundle=(BUILD/'bundle.bin').read_bytes();agent=(BUILD/'maintenance/image.bin').read_bytes();raw=key.public_key().public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)[1:]
         v.init(APP);resident=modern.register()[0];nonresident=modern.register(uid=b'nr',resident=False)[0];v.setpin();old_master=ctypes.create_string_buffer(32);APP.host_master_key(old_master);state=v.flash(APP,0x16000,0x8000)
         full.authority(BOOT,key);self.assertEqual(t.update(b'\1'+t.signed_manifest(key,bundle,20)),b'\0');self.assertEqual(t.update(b'\1'+t.signed_manifest(key,bundle,1)),b'\x27')
-        app_sig=t.signed_manifest(key,bundle,1);image=bytearray(b'\xff'*0x20000);image[0x7000:0x7008]=b'SIG2'+struct.pack('<I',len(app_sig));image[0x7008:0x7008+len(app_sig)]=app_sig;image[0x9000:0x9000+len(bundle)]=bundle;image[0x1e000:]=bytes(range(256))*32;image=bytes(image);manifest,_,_,table=full.fixture(key,image=image,agent=agent,version=21)
+        app_sig=t.signed_manifest(key,bundle,1);image=bytearray(b'\xff'*0x20000);image[0x7000:0x7008]=b'SIG1'+struct.pack('<I',len(app_sig));image[0x7008:0x7008+len(app_sig)]=app_sig;image[0x9000:0x9000+len(bundle)]=bundle;image[0x1e000:]=bytes(range(256))*32;image=bytes(image);manifest,_,_,table=full.fixture(key,image=image,agent=agent,version=21)
         self.assertEqual(t.update(b'\7'+manifest),b'\0');full.authority(AGENT,key);AGENT.host_load(0x16000,state,len(state));full.launch(AGENT,manifest,agent);full.table_start(manifest,table)
         for index in ORDER:self.assertEqual(full.block(index,image),b'\0')
         self.assertEqual(t.update(b'\x0e'),b'\0'+full.sh(image));written=v.flash(AGENT,0,0x20000);self.assertEqual(written,image);self.assertEqual(written[0x16000:0x1e000],b'\xff'*0x8000)

@@ -14,6 +14,12 @@ The bootloader verifies an application's owner signature before booting it. Appl
 
 The owner key can authorize a full-Flash image, including a new bootloader, trust key or partition layout. This also permits an intentional reset of update policy. Root replacement uses an SRAM maintenance program and commits the boot header last; a power failure during replacement can still leave the receiver without USB recovery.
 
+## Credential archives
+
+New resident credentials become exportable only when the owner enables that policy before registration. Their backup-eligibility flag remains fixed and their signature counter is zero. Existing device-bound credentials and non-resident handles are not exported. Imported credentials must be backup eligible; their original IDs, private keys and extension secrets are retained.
+
+Archive transfers require a PIN-authorized configuration token. Files use Argon2id and authenticated AES-256-CCM; the host handles the archive key and any explicitly decrypted JSON contains private keys. Protect the passphrase and backups independently of the device. An application with a permitted PIN token can export eligible credentials without a physical confirmation. Factory reset destroys the on-device archive namespace and challenge-response key.
+
 ## Physical access
 
 This receiver uses an MCU and external Flash, with no secure element or supported immutable secure-boot chain. Runtime SWire disabling and Flash block protection limit normal access but do not prevent extraction by an attacker with physical access. Full Flash backups contain authenticator secrets.

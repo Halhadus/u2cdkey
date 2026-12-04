@@ -3,7 +3,7 @@
 """Installed-device test workflow against real native CTAP handlers; HID is modeled separately."""
 import ctypes,json,sys,unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch,Mock
 from fido2.ctap import CtapDevice
 from fido2.hid import CAPABILITY,CTAPHID
 from build_host import build
@@ -42,4 +42,10 @@ class DeviceToolsTests(unittest.TestCase):
             report={'checks':{}}
             with patch('device_test.health',return_value=self.target_health(**changes)),self.assertRaisesRegex(AssertionError,'peripheral gates'):exercise(NativeDevice(),report,False)
             self.assertFalse(report['checks']['read_only_health']['passed']);self.assertEqual(support.LIB.credential_count(),0)
+    def test_extended_scalar_health_keeps_root_and_application_responses(self):
+        import struct
+        from device_test import health
+        device=Mock();base=struct.pack('<14I',0x48443255,1,0,0,0,1,0xb7,0x48,0x94,3,15,0,0,0);device.hid.update.return_value=base;self.assertNotIn('scalar_status',health(device))
+        for extra in (struct.pack('<I',0x1806),struct.pack('<2I',0x1806,700)):
+            device.hid.update.return_value=base+extra;result=health(device);self.assertEqual(result['scalar_status'],0x1806);self.assertNotIn('scalar_ticks',result)
 if __name__=='__main__':support.LIB=ctypes.CDLL(str(build()));unittest.main(verbosity=2)

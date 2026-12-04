@@ -70,7 +70,9 @@ class RecoveryTransportTests(unittest.TestCase):
         self.assertEqual(app.closed,1)
     def root_test(self,folder,device):
         key=root_device_test.ec.generate_private_key(root_device_test.ec.SECP256R1());public=Path(folder)/'public.pem';out=Path(folder)/'root.json';public.write_bytes(key.public_key().public_bytes(root_device_test.serialization.Encoding.PEM,root_device_test.serialization.PublicFormat.SubjectPublicKeyInfo))
-        with patch.object(sys,'argv',['root_device_test.py','--public',str(public),'--output',str(out)]),patch.object(update,'Hid',side_effect=[FileNotFoundError('udev gap'),device]):status=root_device_test.main()
+        build=Path(folder)/'build';build.mkdir();image=bytearray(0xd000);image[12:14]=b'\x20\0';(build/'bundle.bin').write_bytes(image);(build/'manifest.json').write_text(json.dumps({'shared_build_id':bytes(32).hex()}))
+        payload={1:1,2:4,3:0x9000,4:0xd000,5:root_device_test.hashlib.sha256(image).digest(),7:1,8:512,9:bytes(32)};scope=Path(folder)/'scope.cose';recovery=Path(folder)/'recovery.cose';scope.write_bytes(root_device_test.cose_sign(key,{**payload,2:3,3:0}));recovery.write_bytes(root_device_test.cose_sign(key,payload))
+        with patch.object(root_device_test,'BUILD',build),patch.object(sys,'argv',['root_device_test.py','--public',str(public),'--output',str(out),'--scope-signature',str(scope),'--recovery-signature',str(recovery)]),patch.object(update,'Hid',side_effect=[FileNotFoundError('udev gap'),device]):status=root_device_test.main()
         return status,json.loads(out.read_text())
     def test_root_report_records_reconnect_trace_and_completes_negative_checks(self):
         d=Device()

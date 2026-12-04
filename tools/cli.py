@@ -13,13 +13,14 @@ def parser():
     q=s.add_parser('build');q.add_argument('--owner-public',type=Path)
     q=s.add_parser('prepare');q.add_argument('--port');q.add_argument('--device');q.add_argument('--write',action='store_true')
     q=s.add_parser('lab');q.add_argument('action',choices=['restore']);q.add_argument('--backup',type=Path);q.add_argument('--port');q.add_argument('--write',action='store_true');q.add_argument('--output',type=Path)
-    q=s.add_parser('test');q.add_argument('action',choices=['offline','preinstall','device','root','functional','policy']);q.add_argument('--rebuild',action='store_true');q.add_argument('--output',type=Path);q.add_argument('--port');q.add_argument('--device');q.add_argument('--restore-workspace',type=Path);q.add_argument('--allow-power-cycle',action='store_true');q.add_argument('--exercise',action='store_true');q.add_argument('--owner-public',type=Path);q.add_argument('--capacity',type=int,choices=range(2,65),default=64);q.add_argument('--cleanup',action='store_true');q.add_argument('--allow-reset',action='store_true')
+    q=s.add_parser('test');q.add_argument('action',choices=['offline','preinstall','device','root','functional','policy']);q.add_argument('--rebuild',action='store_true');q.add_argument('--output',type=Path);q.add_argument('--port');q.add_argument('--device');q.add_argument('--restore-workspace',type=Path);q.add_argument('--allow-power-cycle',action='store_true');q.add_argument('--exercise',action='store_true');q.add_argument('--owner-public',type=Path);q.add_argument('--capacity',type=int,choices=range(2,65),default=64);q.add_argument('--cleanup',action='store_true');q.add_argument('--allow-reset',action='store_true');q.add_argument('--scope-signature',type=Path);q.add_argument('--recovery-signature',type=Path)
     q=s.add_parser('device');q.add_argument('action',choices=['info','health']);q.add_argument('--port');q.add_argument('--device')
     q=s.add_parser('pin');q.add_argument('action',choices=['set','change','retries','policy']);q.add_argument('--device');q.add_argument('--min-length',type=int,choices=range(4,64));q.add_argument('--rp-id',action='append');q.add_argument('--complexity',action='store_true');q.add_argument('--force-change',action='store_true');q.add_argument('--write',action='store_true')
     q=s.add_parser('sign');q.add_argument('--owner-private',type=Path);q.add_argument('--image',type=Path);q.add_argument('--version',type=lambda x:int(x,0),required=True);q.add_argument('--output',type=Path)
     q=s.add_parser('install');q.add_argument('--backup',type=Path);q.add_argument('--signature',type=Path,required=True);q.add_argument('--owner-public',type=Path);q.add_argument('--hardware-report',type=Path);q.add_argument('--port');q.add_argument('--device');q.add_argument('--write',action='store_true');q.add_argument('--accept-first-install-risk',action='store_true')
     q=s.add_parser('update');q.add_argument('action',choices=['info','recovery','app','full']);q.add_argument('--signature',type=Path);q.add_argument('--image',type=Path);q.add_argument('--package',type=Path);q.add_argument('--owner-public',type=Path);q.add_argument('--device');q.add_argument('--wait-recovery',action='store_true');q.add_argument('--write',action='store_true');q.add_argument('--accept-root-rewrite-power-loss-risk',action='store_true');q.add_argument('--agent-already-running',action='store_true')
     q=s.add_parser('package-full');q.add_argument('--agent',type=Path);q.add_argument('--backup',type=Path);q.add_argument('--signature',type=Path,required=True);q.add_argument('--owner-private',type=Path);q.add_argument('--owner-public',type=Path);q.add_argument('--version',type=lambda x:int(x,0),required=True);q.add_argument('--output',type=Path);q.add_argument('--replace-all',action='store_true')
+    q=s.add_parser('archive');q.add_argument('action',choices=('info','policy','export','import','create','inspect','challenge'));q.add_argument('--input',type=Path);q.add_argument('--output',type=Path);q.add_argument('--device');q.add_argument('--exportable',choices=('on','off'));q.add_argument('--challenge')
     q=s.add_parser('rules');q.add_argument('--user');q.add_argument('--output',type=Path)
     return p
 
@@ -33,6 +34,13 @@ def main(argv=None):
     def report_path(default):return w.path(a.output) if a.output else WORKSPACE/'reports'/default
     def flags(*names):return ['--'+name.replace('_','-') for name in names if getattr(a,name,False)]
     def transport():return (['--device',a.device] if getattr(a,'device',None) else [])
+    if a.cmd=='archive':
+        from archive import main as archive_main
+        args=[a.action]
+        for name in ('input','output','device','exportable','challenge'):
+            value=getattr(a,name,None)
+            if value is not None:args+=['--'+name,str(value)]
+        return archive_main(args)
     if a.cmd=='setup':
         result={'workspace':str(WORKSPACE),'dependencies':'skipped'}
         if not a.skip_deps:result['dependencies']=w.dependencies()
@@ -75,7 +83,9 @@ def main(argv=None):
         if a.action=='offline':
             out=report_path('offline.json');w.write_json(out,{'complete':False,'all_passed':False})
             w.run(ROOT/'tests/run.py');w.hardware_assets(a.rebuild);w.run(ROOT/'tests/hardware/validate.py');main=json.loads((BUILD/'validation.json').read_text());hardware=json.loads((HW_BUILD/'validation.json').read_text());w.write_json(out,{'complete':True,'all_passed':main['all_passed'] and hardware['host_workflow_model_passed'],'source_tree_sha256':main['source_tree_sha256'],'main':main,'hardware_models':hardware});print(out);return
-        if a.action=='root':w.run(ROOT/'tools/root_device_test.py','--public',owner_public(),'--output',report_path('root-security.json'),*transport());return
+        if a.action=='root':
+            if bool(a.scope_signature)!=bool(a.recovery_signature):p.error('Supply both --scope-signature and --recovery-signature')
+            w.run(ROOT/'tools/root_device_test.py','--public',owner_public(),'--output',report_path('root-security.json'),*transport(),*([arg for name in ('scope_signature','recovery_signature') for arg in ('--'+name.replace('_','-'),explicit(getattr(a,name)))] if a.scope_signature else []));return
         if a.action=='device':w.run(ROOT/'tools/device_test.py','--output',report_path('device.json'),*transport(),*flags('exercise'));return
         if a.action=='policy':w.run(ROOT/'tools/policy_test.py','--output',report_path('policy.json'),*transport(),*flags('allow_reset'));return
         if a.action=='functional':w.run(ROOT/'tools/functional_test.py','--output',report_path('functional.json'),'--capacity',a.capacity,*transport(),*flags('cleanup'));return

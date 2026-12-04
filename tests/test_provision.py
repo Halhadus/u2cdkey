@@ -66,9 +66,9 @@ class ProvisionTests(unittest.TestCase):
 class LabInstallerGateTests(unittest.TestCase):
     def setUp(self):
         import install_lab,preinstall_gate,sign
-        self.installer=install_lab;self.gate=preinstall_gate;self.temp=tempfile.TemporaryDirectory(dir=p.WORKSPACE);self.addCleanup(self.temp.cleanup);self.folder=Path(self.temp.name);root=self.folder/'root';root.mkdir();image=bytearray(0xd000);image[12:14]=b'\x20\0';image=bytes(image);key=ec.generate_private_key(ec.SECP256R1());public=key.public_key();root_image=b'root-fixture';(root/'image.bin').write_bytes(root_image);(self.folder/'bundle.bin').write_bytes(image);(self.folder/'owner.pem').write_bytes(public.public_bytes(serialization.Encoding.PEM,serialization.PublicFormat.SubjectPublicKeyInfo));(self.folder/'application.cose').write_bytes(sign.cose_sign(key,{1:1,2:1,3:0x9000,4:len(image),5:bytes.fromhex(p.sha(image)),7:3,8:512,9:b"\x42"+bytes(31)}))
+        self.installer=install_lab;self.gate=preinstall_gate;self.temp=tempfile.TemporaryDirectory(dir=p.WORKSPACE);self.addCleanup(self.temp.cleanup);self.folder=Path(self.temp.name);root=self.folder/'root';root.mkdir();image=bytearray(0xd000);image[12:14]=b'\x20\0';image=bytes(image);key=ec.generate_private_key(ec.SECP256R1());public=key.public_key();root_image=b'root-fixture';(root/'image.bin').write_bytes(root_image);(self.folder/'bundle.bin').write_bytes(image);(self.folder/'owner.pem').write_bytes(public.public_bytes(serialization.Encoding.PEM,serialization.PublicFormat.SubjectPublicKeyInfo));(self.folder/'application.cose').write_bytes(sign.cose_sign(key,{1:1,2:1,3:0x9000,4:len(image),5:bytes.fromhex(p.sha(image)),7:1,8:512,9:b"\x42"+bytes(31)}))
         (self.folder/'manifest.json').write_text(json.dumps({'owner_public_key':public.public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)[1:].hex(),'shared_build_id':('42'+'00'*31),'bundle_sha256':p.sha(image),'source_tree_sha256':'source','code_tree_sha256':'code','images':{'root':{'sha256':p.sha(root_image)}}}));backup=self.folder/'backup.bin';backup.write_bytes(b'\xff'*0x20000);Path(str(backup)+'.json').write_text(json.dumps({'target':'dongle','sha256':p.sha(backup.read_bytes())}))
-        self.report={'version':'1.2.0-preinstall','test_generation':14,'hid_enabled':True,'source_tree_sha256':'source','code_tree_sha256':'code','candidate_source_bytes_verified':True,'complete':True,'baseline':{'all_checks_passed':True},'backup':{'sha256':'image','status':16},'checks':{**{name:{'passed':True,'status':'passed'} for name in self.gate.REQUIRED},'full_flash_restore':{'passed':True,'status':'passed','result':{'all_131072_bytes_restored':True,'sha256':'image','status':16}},'lab_return':{'passed':True,'status':'passed','result':{'abi':7}}}}
+        self.report={'kind':'u2cdkey-preinstall','hid_enabled':True,'source_tree_sha256':'source','code_tree_sha256':'code','candidate_source_bytes_verified':True,'complete':True,'baseline':{'all_checks_passed':True},'backup':{'sha256':'image','status':16},'checks':{**{name:{'passed':True,'status':'passed'} for name in self.gate.REQUIRED},'full_flash_restore':{'passed':True,'status':'passed','result':{'all_131072_bytes_restored':True,'sha256':'image','status':16}},'lab_return':{'passed':True,'status':'passed','result':{'abi':7}}}}
     def install(self,report,consent=True):
         path=self.folder/'report.json';path.write_text(json.dumps(report));args=['install_lab.py','--lab-root',str(self.folder/'no-lab-access'),'--backup',str(self.folder/'backup.bin'),'--application',str(self.folder/'bundle.bin'),'--signature',str(self.folder/'application.cose'),'--public',str(self.folder/'owner.pem'),'--hardware-report',str(path),'--write']
         if consent:args.append('--accept-first-install-risk')
@@ -89,11 +89,10 @@ class LabInstallerGateTests(unittest.TestCase):
         spec=importlib.util.spec_from_file_location('tool_gate_reference',p.ROOT/'tools/preinstall_gate.py');tool=importlib.util.module_from_spec(spec)
         with patch.dict(sys.modules,{'_u2cdkey_hardware_gate':Mock(evaluate=Mock(return_value={'passed':True}))}):spec.loader.exec_module(tool)
         self.assertEqual(Path(tool.evaluate.__code__.co_filename),path);self.assertEqual(tool.REQUIRED,runner.REQUIRED);self.assertEqual(tool.evaluate(self.report,'source','code'),runner.evaluate(self.report,'source','code'))
-    def test_previous_report_generations_cannot_authorize_install(self):
-        for version,generation in (('1.0.0-preinstall',14),('1.2.0-preinstall',13)):
-            with self.subTest(version=version,generation=generation):
-                report=copy.deepcopy(self.report);report.update(version=version,test_generation=generation)
-                with self.assertRaisesRegex(ValueError,'Pre-install hardware gate failed'):self.install(report)
+    def test_unknown_report_kind_cannot_authorize_install(self):
+        for kind in ('', 'other'):
+            report=copy.deepcopy(self.report);report['kind']=kind
+            with self.assertRaisesRegex(ValueError,'Pre-install hardware gate failed'):self.install(report)
     def test_each_required_proof_is_enforced_by_the_installer(self):
         for name in self.gate.REQUIRED:
             for missing in (True,False):

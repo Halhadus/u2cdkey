@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 from paths import WORKSPACE
 import receiver_image as images,lab_restore as repair,workspace
-from stage2_test import Fake,Plugin
+from workspace_model_test import Fake,Plugin
 class Receiver(Fake):
     current=None
     def __init__(self,*args,**kwargs):pass

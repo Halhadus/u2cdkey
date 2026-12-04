@@ -21,7 +21,7 @@ class Hid:
         self.cid=0xffffffff;self.stage="ctaphid_init"
         try:
             nonce=os.urandom(8);reply=self.call(6,nonce,timeout=init_timeout)
-            if len(reply)!=17 or reply[:8]!=nonce:raise RuntimeError('Invalid HID initialization')
+            if len(reply)<17 or reply[:8]!=nonce or int.from_bytes(reply[8:12],'big') in (0,0xffffffff):raise RuntimeError('Invalid HID initialization')
             self.cid=int.from_bytes(reply[8:12],'big');self.stage='ready'
         except BaseException as error:
             error.stage=self.stage;self.close();raise
@@ -34,7 +34,8 @@ class Hid:
         end=time.monotonic()+timeout
         for packet in packets:
             while True:
-                if not select.select([], [self.fd], [], max(0,end-time.monotonic()))[1]:raise TimeoutError('HID write timeout')
+                left=end-time.monotonic()
+                if left<=0 or not select.select([], [self.fd], [], left)[1]:raise TimeoutError('HID write timeout')
                 try:written=os.write(self.fd,b'\0'+packet.ljust(64,b'\0'))
                 except BlockingIOError:continue
                 if written!=65:raise RuntimeError('Short HID write')
@@ -79,7 +80,7 @@ def main():
         from sign import verify
         from cryptography.hazmat.primitives import serialization
         signature=a.signature.read_bytes();version=verify(signature,image,serialization.load_pem_public_key(a.public.read_bytes()));print('Signed version',version,'SHA256',hashlib.sha256(image).hexdigest())
-        if not a.write:print('PLAN ONLY: stage-1 + app replacement, credentials preserved. Add --write.');return
+        if not a.write:print('PLAN ONLY: bootloader + application replacement, credentials preserved. Add --write.');return
     if a.wait_recovery:
         deadline=time.monotonic()+60
         while True:

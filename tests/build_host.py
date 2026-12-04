@@ -24,6 +24,12 @@ def build(sanitize=False,usb=False,root=False,maintenance=False,workspace_root=F
     sources+=[fw/'aes_alt.c',fw/'credential_ccm.c',fw/'compiler_runtime.c',fw/'hardware.c']+[ROOT/'third_party/bearssl'/(x+'.c') for x in ('aes_ct','aes_ct_enc','aes_ct_dec','aes_ct_cbcenc','aes_ct_cbcdec')];sources+=[ROOT/'third_party/tinycrypt/source'/(x+'.c') for x in ('hmac','hmac_prng','utils')]
     target=out/('fuzz' if sanitize else 'libmaintenance.so' if maintenance else 'libroot_workspace.so' if workspace_root else 'libroot.so' if root else 'libusbkey.so' if usb else 'libkey.so')
     if sanitize: sources+=[ROOT/'tests/fuzz.c']
+    headers=sorted({p for folder in (fw,ROOT/'third_party') for p in folder.rglob('*') if p.is_file() and p.suffix in ('.h','.inc')});compiler=subprocess.check_output(['cc','--version']);inputs=hashlib.sha256(json.dumps(flags).encode()+compiler)
+    for path in [*sources,*headers]:inputs.update(str(path).encode()+b'\0'+hashlib.sha256(path.read_bytes()).digest())
+    stamp=target.with_suffix(target.suffix+'.json');identity=inputs.hexdigest()
+    if target.exists() and stamp.exists():
+        saved=json.loads(stamp.read_text())
+        if saved.get('inputs')==identity and saved.get('sha256')==hashlib.sha256(target.read_bytes()).hexdigest():return target
     objects=[];cache=out/'cache';cache.mkdir(exist_ok=True)
     for source in list(sources):
         if source.parent.name!='monocypher':continue
@@ -32,6 +38,7 @@ def build(sanitize=False,usb=False,root=False,maintenance=False,workspace_root=F
         if not obj.exists():subprocess.run(['cc',*opts,'-c',str(source),'-o',str(obj)],check=True)
         sources.remove(source);objects.append(obj)
     subprocess.run(['cc',*flags,*map(str,sources+objects),'-lcrypto','-o',str(target)],check=True)
+    stamp.write_text(json.dumps({'inputs':identity,'sha256':hashlib.sha256(target.read_bytes()).hexdigest()})+'\n')
     return target
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--sanitize',action='store_true');a=p.parse_args();print(build(a.sanitize))

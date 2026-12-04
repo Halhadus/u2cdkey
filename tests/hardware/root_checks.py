@@ -29,7 +29,7 @@ class Suite:
     def stage(self,image=None,authorization=None,preserve=False):
         root=(HW_BUILD/'root-probe/image.bin').read_bytes();checked(len(root)<=0x6f00,'Root overlaps durable trace');self.w.image(root.ljust(0x7000,b'\xff'))
         if not preserve:
-            image=self.image if image is None else image;authorization=manifest(image) if authorization is None else authorization;record=b'SIG2'+u32(len(authorization))+authorization if authorization else b'';self.w.sector(0x1b000,record.ljust(4096,b'\xff'));self.w.sector(0x1c000,b'\xff'*4096);self.w.sector(APP_BASE,image)
+            image=self.image if image is None else image;authorization=manifest(image) if authorization is None else authorization;record=b'SIG1'+u32(len(authorization))+authorization if authorization else b'';self.w.sector(0x1b000,record.ljust(4096,b'\xff'));self.w.sector(0x1c000,b'\xff'*4096);self.w.sector(APP_BASE,image)
         self.w.protect(16)
     def launch(self,label,expected):
         self.profile=self.report['profiles'].setdefault('root-probe/'+label,{'manifest':self.meta,'scope':'reversible workspace, public test owner d=1, reduced app scope; not production installation','before_usb':usb_snapshot()});self.save()

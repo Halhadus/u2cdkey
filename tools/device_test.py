@@ -11,8 +11,9 @@ from update import Hid
 def health(device):
     import struct
     raw=device.hid.update(b'\x10');names=('magic','schema','native_model','boot_status','crypto_fault','storage_ok','reset0','clock0','reset1','clock1','reset2','clock2','usb_swire','reset_status')
-    if len(raw)!=56:raise RuntimeError('Unsupported health response')
-    result=dict(zip(names,struct.unpack('<14I',raw)))
+    if len(raw) not in (56,60,64):raise RuntimeError('Unsupported health response')
+    result=dict(zip(names,struct.unpack('<14I',raw[:56])))
+    if len(raw)>=60:result['scalar_status']=struct.unpack_from('<I',raw,56)[0]
     if result['magic']!=0x48443255 or result['schema']!=1:raise RuntimeError('Different health protocol')
     return result
 class Transport(CtapDevice):

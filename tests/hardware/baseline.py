@@ -18,7 +18,7 @@ def checked(value,message):
 def private_write(path,data):
     with path.open('xb') as f:os.chmod(path,0o600);f.write(data)
 def run(port,output,include_mapping=True):
-    report={'version':'1.0.0-preinstall-baseline','timestamp_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'flash_writes_requested':False,'hardware_boot_verified':False,'checks':{},'not_tested':['root/stage1 instruction-fetch handoff','Flash erase/program and power-cut recovery','USB HID and FIDO on target','suspend/resume current measurement','SWS lock, OTP and ROM secure-boot enforcement','complete on-target SDK ECDSA sign/verify wrappers','TC32 SHA-512 streaming/finalization wrappers (compression core is tested)']};output.parent.mkdir(parents=True,exist_ok=True)
+    report={'kind':'u2cdkey-hardware-baseline','timestamp_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'flash_writes_requested':False,'hardware_boot_verified':False,'checks':{},'not_tested':['bootloader instruction-fetch handoff','Flash erase/program and power-cut recovery','USB HID and FIDO on target','suspend/resume current measurement','SWS lock, OTP and ROM secure-boot enforcement','complete on-target SDK ECDSA sign/verify wrappers','TC32 SHA-512 streaming/finalization wrappers (compression core is tested)']};output.parent.mkdir(parents=True,exist_ok=True)
     def save():
         temp=output.with_suffix(output.suffix+'.tmp');temp.write_text(json.dumps(report,indent=2)+'\n');os.chmod(temp,0o600);os.replace(temp,output)
     save();c=None

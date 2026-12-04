@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Owner-signed full 128-KiB Flash replacement, including bootloader and partition layout."""
 import cbor2
-import argparse,getpass,hashlib,json,struct,time,zipfile
+import argparse,getpass,hashlib,json,os,struct,time,zipfile
 from pathlib import Path
 from cryptography.hazmat.primitives import serialization
 from sign import cose_sign,cose_verify
 from update import Hid
 
 def digest(data):return hashlib.sha256(data).digest()
+def private_output(path):return os.fdopen(os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'wb')
 def valid_agent(agent):
     header=int.from_bytes(agent[12:16],'little');copied=(header&65535)*16
     return 32<=len(agent)<=0x7000 and agent[8:12]==b'KNLT' and int.from_bytes(agent[24:28],'little')==len(agent) and 0x880002<=header<=0x880700 and copied<=len(agent) and copied%256==0
@@ -20,7 +21,7 @@ def load_package(path,public):
         image=z.read('flash.bin');agent=z.read('agent.bin');manifest=z.read('manifest.cose');table=z.read('sectors.sha256')
     m=cose_verify(manifest,public)
     if m.get(1) not in (2,3) or not 0<m.get(2,0)<=0xffffffff or m.get(3)!=0 or m.get(4)!=0x20000 or len(image)!=0x20000 or not valid_agent(agent) or m.get(7)!=len(agent) or m.get(5)!=digest(image) or m.get(6)!=digest(agent) or m.get(8)!=digest(table) or table!=sector_hashes(image):raise ValueError('Full-Flash signature/scope/hash mismatch')
-    if m[1]==3 and (m.get(9)!=0x16000 or m.get(10)!=0x8000 or m.get(11)!=7 or image[0x16000:0x1e000]!=b'\xff'*0x8000):raise ValueError('Unsupported preserve-state scope/template')
+    if m[1]==3 and (m.get(9)!=0x16000 or m.get(10)!=0x8000 or m.get(11)!=1 or image[0x16000:0x1e000]!=b'\xff'*0x8000):raise ValueError('Unsupported preserve-state scope/template')
     return manifest,agent,image,table,m
 
 def attach(path,protocol,wait):
@@ -49,7 +50,7 @@ def transfer(dev,manifest,image,table):
     result=dev.update(b'\x0e')
     preserve=cbor2.loads(cbor2.loads(manifest)[2])[1]==3
     if len(result)!=(64 if preserve else 32) or result[:32]!=digest(image):raise RuntimeError('Device final authorized image digest mismatch; KEEP POWER CONNECTED')
-    if preserve:print('Device preserved schema-7 state; SHA256',result[32:].hex())
+    if preserve:print('Device preserved schema-1 state; SHA256',result[32:].hex())
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);s=p.add_subparsers(dest='command',required=True)
@@ -64,9 +65,9 @@ def main():
         if len(root)>0x7000 or digest(root).hex()!=meta['images']['root']['sha256'] or meta['owner_public_key']!=raw.hex():raise ValueError('Root build/key mismatch')
         base=a.base_dump.read_bytes()
         if len(base)!=0x20000:raise ValueError('Same-unit full backup required')
-        image=bytearray(b'\xff'*0x20000);image[:len(root)]=root;image[0x7000:0x7008]=b'SIG2'+struct.pack('<I',len(sig));image[0x7008:0x7008+len(sig)]=sig;image[0x9000:0x9000+len(bundle)]=bundle;image[0x1e000:]=base[0x1e000:]
-        with a.output.open('xb') as f:f.write(image)
-        a.output.chmod(0o600);print('Composed bootloader, application and empty authenticator store; copied device calibration.');return
+        image=bytearray(b'\xff'*0x20000);image[:len(root)]=root;image[0x7000:0x7008]=b'SIG1'+struct.pack('<I',len(sig));image[0x7008:0x7008+len(sig)]=sig;image[0x9000:0x9000+len(bundle)]=bundle;image[0x1e000:]=base[0x1e000:]
+        with private_output(a.output) as f:f.write(image)
+        print('Composed bootloader, application and empty authenticator store; copied device calibration.');return
     if a.command=='pack':
         image=a.image.read_bytes();agent=a.agent.read_bytes()
         if len(image)!=0x20000 or not 32<=len(agent)<=0x7000 or not 0<a.version<=0xffffffff:raise ValueError('Wrong image/agent length or version')
@@ -74,12 +75,12 @@ def main():
         key=serialization.load_pem_private_key(a.key.read_bytes(),getpass.getpass('Current offline owner passphrase: ').encode());table=sector_hashes(image);payload={1:3 if a.preserve_state else 2,2:a.version,3:0,4:len(image),5:digest(image),6:digest(agent),7:len(agent),8:digest(table)}
         if a.preserve_state:
             if image[0x16000:0x1e000]!=b'\xff'*0x8000:raise ValueError('Preserve-state requires an FF template store; no secret state export is used')
-            payload.update({9:0x16000,10:0x8000,11:7})
+            payload.update({9:0x16000,10:0x8000,11:1})
         manifest=cose_sign(key,payload)
-        with zipfile.ZipFile(a.output,'x',zipfile.ZIP_DEFLATED) as z:
+        with private_output(a.output) as f,zipfile.ZipFile(f,'w',zipfile.ZIP_DEFLATED) as z:
             for name,data in [('agent.bin',agent),('flash.bin',image),('manifest.cose',manifest),('sectors.sha256',table)]:z.writestr(name,data)
-        a.output.chmod(0o600);load_package(a.output,key.public_key());print('Signed full-Flash authorization; policy:', 'preserve live schema-7 store' if a.preserve_state else 'replace every byte including credential state');return
-    public=serialization.load_pem_public_key(a.public.read_bytes());manifest,agent,image,table,m=load_package(a.package,public);print('Authorized full-Flash version',m[2],'SHA256',digest(image).hex());print('Policy:', 'preserve live schema-7 store in place; image digest uses FF template bytes' if m[1]==3 else 'replace ALL Flash bytes including credential state; factory reset/state replacement is explicit');print('Calibration follows the owner-signed target image.')
+        load_package(a.output,key.public_key());print('Signed full-Flash authorization; policy:', 'preserve live schema-1 store' if a.preserve_state else 'replace every byte including credential state');return
+    public=serialization.load_pem_public_key(a.public.read_bytes());manifest,agent,image,table,m=load_package(a.package,public);print('Authorized full-Flash version',m[2],'SHA256',digest(image).hex());print('Policy:', 'preserve live schema-1 store in place; image digest uses FF template bytes' if m[1]==3 else 'replace ALL Flash bytes including credential state; factory reset/state replacement is explicit');print('Calibration follows the owner-signed target image.')
     if not a.write:print('PLAN ONLY; no device accessed.');return
     if not a.accept_root_rewrite_power_loss_risk:raise ValueError('--accept-root-rewrite-power-loss-risk required: power loss during root rewrite can remove USB recovery')
     if not a.agent_already_running:

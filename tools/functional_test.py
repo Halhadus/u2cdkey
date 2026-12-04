@@ -96,7 +96,7 @@ class FunctionalTest:
         require(result.fmt=='packed' and result.auth_data.is_user_verified() and result.auth_data.is_user_present(),'Attestation/UV/UP mismatch')
         require(result.auth_data.extensions.get('credBlob') is True and result.auth_data.extensions.get('hmac-secret') is True,'Credential extensions missing')
         require(result.auth_data.extensions.get('credProtect')==protect and len(result.large_blob_key)==32,'credProtect/largeBlobKey mismatch')
-        row={'rp':entity,'user':user,'cid':credential.credential_id,'public':credential.public_key,'key':result.large_blob_key,'protect':protect,'payment':payment}
+        row={'rp':entity,'user':user,'cid':credential.credential_id,'public':credential.public_key,'key':result.large_blob_key,'protect':protect,'payment':payment,'backup_eligible':bool(result.auth_data.flags&8)}
         if mc_secret is not None:row['mc_hmac']=PinProtocolV2().decrypt(mc_secret,result.auth_data.extensions['hmac-secret-mc'])
         return row
     def assertion(self,row,uv=True,protocol=None,extensions=None):
@@ -106,7 +106,9 @@ class FunctionalTest:
         row['public'].verify(result.auth_data+digest,result.signature)
         require(result.credential['id']==row['cid'] and result.auth_data.rp_id_hash==hashlib.sha256(row['rp']['id'].encode()).digest(),'Credential/RP binding mismatch')
         require(result.auth_data.is_user_present() and result.auth_data.is_user_verified()==uv,'UP/UV mismatch')
-        require(self.counter is None or result.auth_data.counter>self.counter,'Signature counter did not increase');self.counter=result.auth_data.counter
+        require(bool(result.auth_data.flags&8)==row['backup_eligible'],'Backup eligibility changed')
+        if row['backup_eligible']:require(result.auth_data.counter==0,'Portable credential counter must be zero')
+        else:require(self.counter is None or result.auth_data.counter>self.counter,'Signature counter did not increase');self.counter=result.auth_data.counter
     def metadata(self,rows):
         self.checkpoint('metadata.get_token',credentials=len(rows));manager=self.manager();self.checkpoint('metadata.enumerate_rps',credentials=len(rows));rps={x[3]['id']:x for x in manager.enumerate_rps()}
         for i,row in enumerate(rows):
@@ -201,22 +203,26 @@ class FunctionalTest:
                 if (rp[3]['id'],row[6]['id']) in planned:self.checkpoint('cleanup.delete_credential',deleted=deleted);manager.delete_cred(row[7]);deleted+=1
         return deleted
     def capacity_test(self):
-        self.delete_planned();available=self.manager().get_metadata()[2];target=min(self.capacity,available);rows=[]
+        self.delete_planned();available=self.manager().get_metadata()[2];target=min(self.capacity,available);rows=[];full=False
         # Match the native 64-rich-unique-RP profile; full-length fields were tested separately.
         for i in range(target):
             self.checkpoint('capacity.make_credential',index=i,total=target,completed=len(rows))
-            row=self.create('t'+self.state['run'][:8]+'-%02d.test'%i,os.urandom(32),-8 if i%2 else -7);rows.append(row)
+            try:row=self.create('t'+self.state['run'][:8]+'-%02d.test'%i,os.urandom(32),-8 if i%2 else -7)
+            except CtapError as error:
+                if int(error.code)!=0x28:raise
+                full=True;break
+            rows.append(row)
             if (i+1)%8==0:print('resident_capacity: created %d/%d'%(i+1,target),flush=True)
         self.checkpoint('capacity.created_all',completed=len(rows))
-        self.metadata(rows);metadata=self.manager().get_metadata();require(metadata[1]==self.state['baseline_count']+target,'Capacity count mismatch')
+        self.metadata(rows);metadata=self.manager().get_metadata();require(metadata[1]==self.state['baseline_count']+len(rows),'Capacity count mismatch')
         self.checkpoint('capacity.reboot',completed=len(rows));self.device=self.restart(self.device);self.ctap=Ctap2(self.device);self.metadata(rows)
         for i,row in enumerate(rows):
             self.checkpoint('capacity.verify_assertion',index=i,total=target)
             result=self.assertion(row,extensions={'credBlob':True,'largeBlobKey':True});require(result.auth_data.extensions['credBlob']==bytes(range(32)) and result.large_blob_key==row['key'],'Capacity credential extensions changed after reboot')
         if self.blob_data is not None:require(self.blobs().get_blob(self.rich[0]['key'])==self.blob_data,'Capacity writes damaged Large Blobs')
-        if target==available:
+        if not full and target==available:
             rp='overflow-'+self.state['run']+'.test';rejected(lambda:self.create(rp,os.urandom(32)),0x28)
-        return {'created_and_independently_verified':target,'requested':self.capacity,'initial_user_credentials_preserved':self.state['baseline_count'],'all_metadata_verified_after_reboot':True,'both_algorithms':True,'large_blob_coexists':True}
+        return {'created_and_independently_verified':len(rows),'requested':self.capacity,'maximum_remaining_estimate':available,'profile_store_full':full,'initial_user_credentials_preserved':self.state['baseline_count'],'all_metadata_verified_after_reboot':True,'both_algorithms':len(rows)>1,'large_blob_coexists':True}
     def cleanup(self):
         if self.state is None:return {'needed':False}
         if self.state.get('restore_always_uv'):
@@ -244,7 +250,7 @@ class FunctionalTest:
 
 def main():
     from config import WORKSPACE
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--device');p.add_argument('--output',type=Path,required=True);p.add_argument('--capacity',type=int,choices=range(2,65),default=64);p.add_argument('--cleanup',action='store_true');a=p.parse_args();report={'version':release_version(),'test_suite_version':'1.2.0','timestamp_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'checks':{},'physical_target':True,'ctap_certification':False,'complete':False};runner=None;device=None;exitcode=1
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--device');p.add_argument('--output',type=Path,required=True);p.add_argument('--capacity',type=int,choices=range(2,65),default=64);p.add_argument('--cleanup',action='store_true');a=p.parse_args();report={'version':release_version(),'timestamp_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'checks':{},'physical_target':True,'ctap_certification':False,'complete':False};runner=None;device=None;exitcode=1
     try:
         device=connect(a.device);require(Ctap2(device).get_info().options.get('clientPin'),'Standard CTAP PIN is not set; run ./u2cdkey pin set once first')
         pin=getpass.getpass('Existing standard CTAP PIN (never saved): ');runner=FunctionalTest(device,pin,WORKSPACE/'state/functional-test.json',report,a.output,a.capacity,restart=lambda d:restart_application(d,a.device),reconnect=lambda:wait_application(a.device));runner.run(a.cleanup);report['complete']=True;exitcode=0

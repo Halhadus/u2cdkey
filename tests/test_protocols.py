@@ -68,7 +68,7 @@ def flash(lib,a,n):
 class CtapTests(unittest.TestCase):
     def setUp(self):init(APP)
     def test_get_info(self):
-        d=dec(t.ctap(4));self.assertEqual(d[1],['U2F_V2','FIDO_2_0','FIDO_2_1']);self.assertEqual(d[6],[2,1]);self.assertFalse(d[4]['clientPin']);self.assertGreaterEqual(d[20],22);self.assertEqual(d[11],4096)
+        d=dec(t.ctap(4));self.assertEqual(d[1],['U2F_V2','FIDO_2_0','FIDO_2_1','FIDO_2_3']);self.assertEqual(d[6],[2,1]);self.assertFalse(d[4]['clientPin']);self.assertGreaterEqual(d[20],22);self.assertEqual(d[11],4096)
         self.assertEqual(d[26],['usb']);self.assertNotIn(24,d);self.assertEqual(registration()[2][2][37:53],d[3])
     def test_p256_canonical_coordinates(self):
         prime=0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff
@@ -159,7 +159,7 @@ class BootTests(unittest.TestCase):
     def test_incompatible_shared_runtime_rejected_before_erase(self):
         import sign
         original=cbor2.loads(t.signed_manifest(self.key,self.image,1));payload=cbor2.loads(original[2]);before=flash(BOOT,0x7000,0x17000)
-        for key,value in ((7,1),(8,0x2900)):
+        for key,value in ((7,2),(8,0x2900)):
             altered=dict(payload);altered[key]=value;self.assertEqual(t.update(b'\1'+sign.cose_sign(self.key,altered)),b'\x27');self.assertEqual(flash(BOOT,0x7000,0x17000),before)
     def test_unsigned_and_wrong_key_no_erase(self):
         before=flash(BOOT,0x6000,0x18000);self.assertNotEqual(t.update(b'\1garbage'),b'\0');self.assertNotEqual(self.begin(key=ec.generate_private_key(ec.SECP256R1())),b'\0');self.assertEqual(flash(BOOT,0x6000,0x18000),before)

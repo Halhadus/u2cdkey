@@ -13,7 +13,7 @@ unsigned full_update_request(const uint8_t *p,unsigned n,uint8_t *out) {
     if(n>1 && p[0]==7) {
         FullManifest m,old;unsigned floor,address;uint8_t digest[32];if(!full_manifest(p+1,n-1,&m) || (root_manifest(&floor,digest,&address) && m.version<floor)) return 1;
         unsigned pending_where;int have=full_latest(&old,&pending_where);if(have && (m.version<old.version || (m.version==old.version && (have<0 || !full_equal(&m,&old))))) return 1;
-        unsigned target=have?(pending_where==MANIFEST_A?MANIFEST_B:MANIFEST_A):root_manifest(&floor,digest,&address) && address==MANIFEST_A?MANIFEST_B:MANIFEST_A;uint8_t h[8];memcpy(h,"FUL5",4);putle32(h+4,n-1);receiving=0;
+        unsigned target=have?(pending_where==MANIFEST_A?MANIFEST_B:MANIFEST_A):root_manifest(&floor,digest,&address) && address==MANIFEST_A?MANIFEST_B:MANIFEST_A;uint8_t h[8];memcpy(h,"FUL1",4);putle32(h+4,n-1);receiving=0;
         if(!flash_erase_safe(target) || !flash_write_safe(target+8,p+1,n-1) || !flash_write_safe(target,h,8)) { out[0]=0x7f;return 1; }
         memcpy(&pending,&m,sizeof(m));pending_address=target;offset=0;
         for(unsigned a=APP_BASE;a<APP_BASE+m.agent_size;a+=4096) { if(!flash_erase_safe(a)) { out[0]=0x7f;return 1; }platform_poll(); }receiving=1;out[0]=0;return 1;

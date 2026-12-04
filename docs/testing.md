@@ -17,7 +17,7 @@ workspace/env/venv/bin/python tools/ci.py --full
 
 Native tests compile the firmware C code with modeled Flash and peripherals. Protocol models use OpenSSL for P-256; a separate suite compiles the actual BearSSL backend and checks RFC 6979, ECDH and independent signatures. The receiver uses the SDK PKE driver; the software-backend suite is a separate reference test. Other test substitutions are recorded in the JSON report. The full suite needs the SDK/compiler and downloads them through the setup code if absent.
 
-Shared-runtime regressions check manifest ABI/build-identity binding, USB callbacks and CBOR helpers. Differential tests compare credential CCM and HKDF with independent host implementations; the full suite also checks shared SRAM boundaries, imported addresses and store reset coverage.
+Shared-runtime regressions check manifest ABI/build-identity binding, USB callbacks and CBOR helpers. Differential tests compare credential CCM and HKDF with independent host implementations; the full suite also checks shared SRAM boundaries, imported addresses and store reset coverage. Boundary regressions check Large Blob parameter combinations and error codes, extension prerequisites, PIN-token permissions, unknown CBOR keys, HID cancellation, channel arbitration, resynchronization and write deadlines.
 
 For a build using the configured owner key, `./u2cdkey test offline --rebuild` runs the complete suite against `build/firmware/` and rebuilds its preinstall programs.
 
@@ -54,7 +54,7 @@ The cleanup journal is `workspace/state/functional-test.json`. It identifies the
 ./u2cdkey test root
 ```
 
-The root test submits unsigned, wrong-owner and wrong-scope requests and checks that recovery state is unchanged. It leaves the receiver in recovery. Unplug/replug and wait ten seconds to boot the application.
+The root test submits unsigned and wrong-owner requests and checks that recovery state is unchanged. The report identifies the owner-signed wrong-scope check as not run unless both `--scope-signature` and `--recovery-signature` are supplied. These fixtures must authorize the built image with consecutive bounded counters; the recovery signature has application scope and the preceding signature differs only in scope. Use `./u2cdkey test root --scope-signature PATH --recovery-signature PATH` to include this check. It leaves the receiver in recovery. Unplug/replug and wait ten seconds to boot the application.
 
 ## Before first installation
 
@@ -86,7 +86,7 @@ The suite tests forced PIN changes, weak-pattern/reuse rejection, policy persist
 
 ## Extended Lab checks
 
-The extended checks cover the production peripheral policy, returned-stack clearing, AES-128 known-answer/cleanup, factory shadow and read-only Flash capability checks, SDK PKE operations and the ABI 3 XIP driver table. Public vectors are verified with an independent host implementation.
+The extended checks cover the production peripheral policy, returned-stack clearing, AES-128 known-answer/cleanup, factory shadow and read-only Flash capability checks, SDK PKE operations and the shared interface XIP driver table. Public vectors are verified with an independent host implementation.
 
 Bounded deep-sleep and 32 KiB retention probes return to the canonical Lab image. A complete Flash/status restore is checked at the end. These probes do not install the production root. The installed root, signed application/full-image update and final application must also be checked after installation; see [updates](updates.md).
 

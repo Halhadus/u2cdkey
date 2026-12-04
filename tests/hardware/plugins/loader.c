@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later. Stage-2 RAM handoff; no Flash writes. */
+/* SPDX-License-Identifier: GPL-3.0-or-later. RAM handoff; no Flash writes. */
 #include "runtime.h"
 #include "../firmware/trace.h"
 #define R8(a) (*(volatile unsigned char *)(0x800000u+(a)))

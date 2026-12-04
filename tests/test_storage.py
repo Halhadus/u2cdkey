@@ -17,7 +17,7 @@ REPORT={}
 BASE=0x16000;SIZE=0x8000;JOURNAL_END=0x1c000
 
 def reg(uid=b'u',rp='example.com',resident=True,rich=False,lengths=None):
-    extensions={'hmac-secret':True,'largeBlobKey':True,'credProtect':1,'credBlob':bytes(range(32))} if rich else None
+    extensions={'hmac-secret':True,'credProtect':1,'credBlob':bytes(range(32)),**({'largeBlobKey':True} if resident else {})} if rich else None
     data={1:hashlib.sha256(b'mc').digest(),2:{'id':rp,'name':'Service'},3:{'id':uid,'name':'name','displayName':'User'},4:[{'alg':-7,'type':'public-key'}],7:{'rk':resident}}
     if extensions:data[6]=extensions
     if lengths:
@@ -51,7 +51,7 @@ class StorageTests(unittest.TestCase):
         for cid,rp in saved:self.assertEqual(verify(cid,rp)[0],0)
         REPORT['nonresident']={'registrations':1000,'resident_slots_used':0,'registration_storage_bytes_changed':0,'handle_bytes':64}
     def test_independent_ccm_and_tamper_rp_binding(self):
-        status,cid,result,_=reg(resident=False,rich=True);self.assertEqual(status,0);master=ctypes.create_string_buffer(32);LIB.host_master_key(master);key=HKDF(algorithm=hashes.SHA256(),length=32,salt=bytes(32),info=b'U2C-v3-wrap').derive(master.raw)
+        status,cid,result,_=reg(resident=False,rich=True);self.assertEqual(status,0);master=ctypes.create_string_buffer(32);LIB.host_master_key(master);key=HKDF(algorithm=hashes.SHA256(),length=32,salt=bytes(32),info=b'U2C-wrap').derive(master.raw)
         private=AESCCM(key,tag_length=16).decrypt(cid[4:16],cid[16:],cid[:4]+hashlib.sha256(b'example.com').digest());self.assertEqual(len(private),32)
         self.assertEqual(verify(cid)[0],0);self.assertEqual(verify(cid,'evil.example')[0],0x2e)
         for i in range(64):
@@ -64,7 +64,7 @@ class StorageTests(unittest.TestCase):
             q,k=v.agree(2);encrypted=v.encrypt(2,k,salt);ext={1:q,2:encrypted,3:hmac.digest(k[:32],encrypted,'sha256'),4:2};r=t.decoded(v.assertion(cid,tok=tok,extensions={'hmac-secret':ext})[0]);return v.decrypt(2,k,cbor2.loads(r[2][37:])['hmac-secret'])
         outputs.append(response());LIB.host_reboot();self.assertEqual(response(),outputs[0]);v.setpin();outputs.append(response(v.token()))
         for uv in (0,1):
-            info=b'U2C-v3-hmac-secret'+hashlib.sha256(b'example.com').digest()+cid[4:16]+cid[2:3]+bytes([uv]);secret=HKDF(algorithm=hashes.SHA256(),length=32,salt=bytes(32),info=info).derive(master.raw);self.assertEqual(outputs[uv],hmac.digest(secret,salt,'sha256'))
+            info=b'U2C-hmac-secret'+hashlib.sha256(b'example.com').digest()+cid[4:16]+cid[2:3]+bytes([uv]);secret=HKDF(algorithm=hashes.SHA256(),length=32,salt=bytes(32),info=info).derive(master.raw);self.assertEqual(outputs[uv],hmac.digest(secret,salt,'sha256'))
         self.assertNotEqual(*outputs);LIB.host_reboot();self.assertEqual(response(v.token()),outputs[1]);self.assertEqual(LIB.credential_count(),0)
     def test_64_resident_unique_rps_preserve_all_requested_fields(self):
         saved=[]

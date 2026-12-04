@@ -31,6 +31,18 @@ class TransportTests(unittest.TestCase):
         with patch('hid_transport.os.open',return_value=123),patch('hid_transport.os.close') as close,patch.object(Hid,'call',return_value=b'bad'):
             with self.assertRaises(RuntimeError):Hid('/dev/test')
             close.assert_called_once_with(123)
+    def test_extended_init_is_accepted_and_reserved_channels_are_rejected(self):
+        import struct
+        for cid in (0x10203040,0,0xffffffff):
+            with patch('hid_transport.os.open',return_value=123),patch('hid_transport.os.close') as close,patch('hid_transport.os.urandom',return_value=b'12345678'),patch.object(Hid,'call',return_value=b'12345678'+struct.pack('>I',cid)+bytes([2,1,0,3,4])+b'extension'):
+                if cid==0x10203040:self.assertEqual(Hid('/dev/test').cid,cid);close.assert_not_called()
+                else:
+                    with self.assertRaises(RuntimeError):Hid('/dev/test')
+                    close.assert_called_once_with(123)
+    def test_repeated_eagain_obeys_the_write_deadline(self):
+        h=Hid.__new__(Hid);h.fd=123;h.cid=1
+        with patch('hid_transport.select.select',return_value=([],[123],[])),patch('hid_transport.os.write',side_effect=BlockingIOError()),patch('hid_transport.time.monotonic',side_effect=(0,0.001,0.002,0.02)):
+            with self.assertRaisesRegex(TimeoutError,'HID write timeout'):h.call(1,b'x',timeout=0.01)
     def test_close_is_idempotent(self):
         h=Hid.__new__(Hid);h.fd=123
         with patch('hid_transport.os.close') as close:h.close();h.close();close.assert_called_once_with(123)

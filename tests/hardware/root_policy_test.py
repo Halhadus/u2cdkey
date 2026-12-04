@@ -26,7 +26,7 @@ class RootPolicyTests(unittest.TestCase):
     def setUpClass(cls):cls.lib=ctypes.CDLL(str(build(root=True,workspace_root=True)));cls.image=(HW_BUILD/'probe-app/image.bin').read_bytes().ljust(4096,b'\xff')
     def setUp(self):self.lib.host_init();self.lib.host_owner(r.OWNER.public_key().public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)[1:]);self.h=Native(self.lib)
     def stage(self,image,authorization):
-        record=b'SIG2'+r.u32(len(authorization))+authorization if authorization else b'';self.lib.host_load(0x1b000,record.ljust(8192,b'\xff'),8192);self.lib.host_load(0x1d000,image,4096);self.lib.root_update_init(self.lib.verified_boot())
+        record=b'SIG1'+r.u32(len(authorization))+authorization if authorization else b'';self.lib.host_load(0x1b000,record.ljust(8192,b'\xff'),8192);self.lib.host_load(0x1d000,image,4096);self.lib.root_update_init(self.lib.verified_boot())
     def test_actual_c_root_signed_update_rotation_and_persisted_floor(self):
         self.stage(self.image,r.manifest(self.image));self.assertEqual(r.root_info(self.h)['bootable'],1)
         wrong=ec.derive_private_key(4,ec.SECP256R1())
@@ -38,11 +38,11 @@ class RootPolicyTests(unittest.TestCase):
         for image,authorization in ((self.image,r.manifest(self.image,key=wrong)),(self.image[:-1]+b'\xfe',r.manifest(self.image)),(bytes(bad),r.manifest(bytes(bad))),(self.image,b'')):
             self.stage(image,authorization);self.assertEqual(r.root_info(self.h)['bootable'],0)
 class GateTests(unittest.TestCase):
-    def report(self):return {'version':'1.2.0-preinstall','test_generation':14,'hid_enabled':True,'source_tree_sha256':'source','candidate_source_bytes_verified':True,'complete':True,'baseline':{'all_checks_passed':True},'backup':{'sha256':'image','status':16},'checks':{**{name:{'passed':True,'status':'passed'} for name in REQUIRED},'full_flash_restore':{'passed':True,'status':'passed','result':{'all_131072_bytes_restored':True,'sha256':'image','status':16}},'lab_return':{'passed':True,'status':'passed','result':{'abi':7}}}}
+    def report(self):return {'kind':'u2cdkey-preinstall','hid_enabled':True,'source_tree_sha256':'source','candidate_source_bytes_verified':True,'complete':True,'baseline':{'all_checks_passed':True},'backup':{'sha256':'image','status':16},'checks':{**{name:{'passed':True,'status':'passed'} for name in REQUIRED},'full_flash_restore':{'passed':True,'status':'passed','result':{'all_131072_bytes_restored':True,'sha256':'image','status':16}},'lab_return':{'passed':True,'status':'passed','result':{'abi':7}}}}
     def test_preinstall_proof_does_not_claim_complete_production_boot(self):
         gate=evaluate(self.report(),'source');self.assertTrue(gate['passed']);self.assertFalse(gate['production_boot_proven']);report=self.report();report['code_tree_sha256']='code';self.assertTrue(evaluate(report,'promoted-source','code')['passed']);self.assertFalse(evaluate(report,'promoted-source','different-code')['passed'])
     def test_previous_generation_does_not_satisfy_expanded_gate(self):
-        report=self.report();report['test_generation']=13;self.assertFalse(evaluate(report,'source')['passed'])
+        report=self.report();report['kind']='other';self.assertFalse(evaluate(report,'source')['passed'])
     def test_each_required_missing_or_failed_proof_blocks_gate(self):
         for name in REQUIRED:
             report=self.report();del report['checks'][name];self.assertFalse(evaluate(report,'source')['passed'],name)

@@ -12,7 +12,7 @@ from errors import exception_record
 
 def run(reference,output,port=None,write=False,backup_dir=None):
     os.umask(0o077);output=Path(output);output.parent.mkdir(parents=True,exist_ok=True);backup_dir=Path(backup_dir or WORKSPACE/'backups/device');backup_dir.mkdir(parents=True,exist_ok=True,mode=0o700);pending=backup_dir/'u2c-workspace-pending.json'
-    report={'version':'1.2.0','suite_revision':2,'timestamp_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'reference_backup':str(Path(reference).resolve()),'write_requested':write,'write_allowlist':[0x10000,0x1e000],'root_and_lab_replacement':False,'complete':False};output=Path(output);output.parent.mkdir(parents=True,exist_ok=True)
+    report={'kind':'u2cdkey-lab-restore','timestamp_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'reference_backup':str(Path(reference).resolve()),'write_requested':write,'write_allowlist':[0x10000,0x1e000],'root_and_lab_replacement':False,'complete':False};output=Path(output);output.parent.mkdir(parents=True,exist_ok=True)
     def save():
         temporary=output.with_suffix(output.suffix+'.tmp');temporary.write_text(json.dumps(report,indent=2)+'\n');os.chmod(temporary,0o600);os.replace(temporary,output)
     def progress(**data):journal_progress(pending,report,data);report['progress']=data;save()

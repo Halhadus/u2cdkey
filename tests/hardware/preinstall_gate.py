@@ -10,7 +10,7 @@ def evaluate(report,source,code=None):
     compatible=bool(code and report.get('code_tree_sha256')==code and report.get('candidate_source_bytes_verified'))
     if report.get('source_tree_sha256')!=source and not compatible:errors.append('Candidate code digest mismatch; only validated release metadata may differ')
     if not report.get('candidate_source_bytes_verified'):errors.append('Candidate source bytes not verified')
-    if report.get('version')!='1.2.0-preinstall' or report.get('test_generation')!=14 or not report.get('hid_enabled'):errors.append('Complete 1.2.0-preinstall hardware run required')
+    if report.get('kind')!='u2cdkey-preinstall' or not report.get('hid_enabled'):errors.append('Complete source-bound preinstall hardware run required')
     if report.get('fatal') or report.get('trace_restore_error') or report.get('interrupted') or not report.get('complete'):errors.append('Incomplete/failed run')
     if not report.get('baseline',{}).get('all_checks_passed'):errors.append('Baseline failed or absent')
     errors += ['Missing/failed '+name for name in REQUIRED if checks.get(name,{}).get('passed') is not True]

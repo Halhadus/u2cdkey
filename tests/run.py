@@ -26,6 +26,21 @@ def main():
     commands.insert(0,('shared-usb-register-model',[sys.executable,str(ROOT/'tests/test_usb.py'),'--shared']))
     commands.insert(0,('shared-root-authorization',[sys.executable,str(ROOT/'tests/test_common_boot.py')]))
     commands.insert(0,('shared-build-signing',[sys.executable,str(ROOT/'tests/test_signing.py')]))
+    commands.insert(0,('encrypted-portable-archives',[sys.executable,str(ROOT/'tests/test_archive.py')]))
+    commands.insert(0,('ctap23-capability-deltas',[sys.executable,str(ROOT/'tests/test_ctap23.py')]))
+    commands.insert(0,('hid-transport-and-archive-integration',[sys.executable,str(ROOT/'tests/test_hid_transport.py')]))
+    commands.insert(0,('hardware-scalar-composition',[sys.executable,str(ROOT/'tests/test_scalar_offload.py')]))
+    commands.insert(0,('webauthn-prf-client',[sys.executable,str(ROOT/'tests/test_interop.py')]))
+    commands.insert(0,('installed-scalar-vectors',[sys.executable,str(ROOT/'tests/test_scalar_device_tools.py')]))
+    commands.insert(0,('installed-root-scope-fixtures',[sys.executable,str(ROOT/'tests/test_root_device_tools.py')]))
+    commands.insert(0,('edwards-target-fault-propagation',[sys.executable,str(ROOT/'tests/test_ed25519_target_faults.py')]))
+    commands.insert(0,('peripheral-deadlines-and-health',[sys.executable,str(ROOT/'tests/test_peripheral_deadlines.py')]))
+    commands.insert(0,('archive-format-validation',[sys.executable,str(ROOT/'tests/test_archive_format.py')]))
+    commands.insert(0,('installed-authorization-workflow',[sys.executable,str(ROOT/'tests/test_authorization_tools.py')]))
+    commands.insert(0,('installed-ctap-boundaries',[sys.executable,str(ROOT/'tests/test_conformance_tools.py')]))
+    commands.insert(0,('variable-import-and-profile-capacity',[sys.executable,str(ROOT/'tests/test_audit_storage.py')]))
+    commands.insert(0,('private-output-and-code-accounting',[sys.executable,str(ROOT/'tests/test_audit_tools.py')]))
+    commands.insert(0,('source-binding-accounting-and-oem-framing',[sys.executable,str(ROOT/'tests/test_review_integrity.py')]))
     for name,cmd in commands:
         print('Running',name,flush=True);env=dict(os.environ);env['UBSAN_OPTIONS']='halt_on_error=1:print_stacktrace=1'
         if name=='asan-fuzz':env['ASAN_OPTIONS']='detect_leaks=0'
