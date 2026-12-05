@@ -131,7 +131,7 @@ static RAM void hid_execute(void) {
 #elif !defined(ROOT_FIRMWARE)
         ctap_channel(cid);
 #endif
-        tx_total=rx_cmd==0x90?ctap_request(rx,rx_total,io):u2f_request(rx,rx_total,io);if(cancelled && !committed && rx_cmd==0x90) { session_reset();
+        tx_total=rx_cmd==0x90?ctap_request(rx,rx_total,io):u2f_request(rx,rx_total,io);if(!committed && operation_cancelled()) { session_reset();
 #ifdef U2C_COMMON_ROOT
         callbacks.reload();
 #elif !defined(ROOT_FIRMWARE)

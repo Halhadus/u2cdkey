@@ -12,13 +12,30 @@ class CapabilityTests(unittest.TestCase):
     def test_failed_get_assertion_cannot_start_continuation(self):
         rp='continuation.invalid';digest=bytes(32)
         for uid in (b'a',b'b'):self.ctap.make_credential(digest,{'id':rp},{'id':uid},[{'alg':-7,'type':'public-key'}],options={'rk':True})
-        for extension,status in (({'credBlob':False},2),({'largeBlobKey':False},0x2c),({'hmac-secret':False},2),({'thirdPartyPayment':False},2)):
+        for extension,status in (({'credBlob':0},2),({'largeBlobKey':False},0x2c),({'hmac-secret':False},2),({'thirdPartyPayment':0},2)):
             with self.assertRaises(CtapError) as error:self.ctap.get_assertion(rp,digest,extensions=extension)
             self.assertEqual(int(error.exception.code),status)
             with self.assertRaises(CtapError) as error:self.ctap.get_next_assertion()
             self.assertEqual(int(error.exception.code),0x30)
         first=self.ctap.get_assertion(rp,digest);self.assertEqual(first.number_of_credentials,2);second=self.ctap.get_next_assertion();self.assertNotEqual(first.credential,second.credential)
         with self.assertRaises(CtapError):self.ctap.get_next_assertion()
+    def test_boolean_extension_flags_distinguish_absent_false_true_and_wrong_types(self):
+        from fido2.ctap2 import PinProtocolV1
+        ClientPin(self.ctap).set_pin('123456');rp='boolean-flags.invalid';digest=bytes(32);flags=('hmac-secret','minPinLength','pinComplexityPolicy','thirdPartyPayment')
+        cfg=ClientPin(self.ctap);token=cfg.get_pin_token('123456',ClientPin.PERMISSION.AUTHENTICATOR_CFG);self.ctap.config(3,{2:[rp]},pin_uv_protocol=cfg.protocol.VERSION,pin_uv_param=cfg.protocol.authenticate(token,b'\xff'*32+b'\x0d\x03'+cbor2.dumps({2:[rp]},canonical=True)))
+        for protocol in (PinProtocolV1(),PinProtocolV2()):
+            pin=ClientPin(self.ctap,protocol)
+            for enabled in (None,False,True):
+                with self.subTest(protocol=protocol.VERSION,enabled=enabled):
+                    token=pin.get_pin_token('123456',ClientPin.PERMISSION.MAKE_CREDENTIAL,rp);extensions=None if enabled is None else {name:enabled for name in flags};created=self.ctap.make_credential(digest,{'id':rp},{'id':bytes([protocol.VERSION,2 if enabled is None else int(enabled)])},[{'alg':-7,'type':'public-key'}],extensions=extensions,pin_uv_protocol=protocol.VERSION,pin_uv_param=protocol.authenticate(token,digest));credential=created.auth_data.credential_data;output=created.auth_data.extensions or {}
+                    self.assertEqual(set(output),{'hmac-secret','minPinLength','pinComplexityPolicy'} if enabled else set());self.assertEqual(bool(created.auth_data.flags&0x80),enabled is True);self.assertEqual(bool(credential.credential_id[2]&2),enabled is True)
+                    for requested in (None,False,True):
+                        token=pin.get_pin_token('123456',ClientPin.PERMISSION.GET_ASSERTION,rp);result=self.ctap.get_assertion(rp,digest,[{'type':'public-key','id':credential.credential_id}],extensions=None if requested is None else {'credBlob':requested,'thirdPartyPayment':requested},pin_uv_protocol=protocol.VERSION,pin_uv_param=protocol.authenticate(token,digest));values=result.auth_data.extensions or {};self.assertEqual(set(values),{'credBlob','thirdPartyPayment'} if requested else set());self.assertEqual(bool(result.auth_data.flags&0x80),requested is True);credential.public_key.verify(result.auth_data+digest,result.signature)
+                        if requested:self.assertEqual(values['credBlob'],b'');self.assertEqual(values['thirdPartyPayment'],enabled is True)
+            for name in flags:
+                for invalid in (0,1,None,'false',b'',{},[]):
+                    token=pin.get_pin_token('123456',ClientPin.PERMISSION.MAKE_CREDENTIAL,rp);request={1:digest,2:{'id':rp},3:{'id':b'invalid'},4:[{'alg':-7,'type':'public-key'}],6:{name:invalid},8:protocol.authenticate(token,digest),9:protocol.VERSION}
+                    self.assertEqual(self.ctap.device.call(0x10,b'\x01'+cbor2.dumps(request,canonical=True)),b'\x02')
     def test_nonresident_long_rp_uses_full_hash_without_resident_metadata(self):
         for algorithm in (-7,-8):
             for length in (254,515,1500):
@@ -183,10 +200,11 @@ class CapabilityTests(unittest.TestCase):
                 peer,key=agree(protocol);request={1:protocol,2:5,3:peer,6:encrypt(protocol,key,hashlib.sha256(b'123456').digest()[:16]),**extra}
                 with self.assertRaises(CtapError) as error:self.ctap.send_cbor(6,request)
                 self.assertEqual(int(error.exception.code),2);self.assertEqual(ClientPin(self.ctap).get_pin_retries()[0],8)
-            peer,key=agree(protocol);request={1:protocol,2:9,3:peer,6:encrypt(protocol,key,hashlib.sha256(b'123456').digest()[:16]),9:0x84};token=decrypt(protocol,key,self.ctap.send_cbor(6,request)[2]);p=PinProtocolV1() if protocol==1 else PinProtocolV2();self.assertEqual(self.ctap.credential_mgmt(1,pin_uv_protocol=protocol,pin_uv_param=p.authenticate(token,b'\1'))[1],0)
-            peer,key=agree(protocol);request={1:protocol,2:9,3:peer,6:encrypt(protocol,key,hashlib.sha256(b'123456').digest()[:16]),9:0x80};token=decrypt(protocol,key,self.ctap.send_cbor(6,request)[2])
-            with self.assertRaises(CtapError) as error:self.ctap.credential_mgmt(1,pin_uv_protocol=protocol,pin_uv_param=p.authenticate(token,b'\1'))
-            self.assertEqual(int(error.exception.code),0x33)
+            for unknown in (0x80,0x80000000,1<<32,1<<63):
+                peer,key=agree(protocol);request={1:protocol,2:9,3:peer,6:encrypt(protocol,key,hashlib.sha256(b'123456').digest()[:16]),9:unknown|4};token=decrypt(protocol,key,self.ctap.send_cbor(6,request)[2]);p=PinProtocolV1() if protocol==1 else PinProtocolV2();self.assertEqual(self.ctap.credential_mgmt(1,pin_uv_protocol=protocol,pin_uv_param=p.authenticate(token,b'\1'))[1],0)
+                peer,key=agree(protocol);request={1:protocol,2:9,3:peer,6:encrypt(protocol,key,hashlib.sha256(b'123456').digest()[:16]),9:unknown};token=decrypt(protocol,key,self.ctap.send_cbor(6,request)[2])
+                with self.assertRaises(CtapError) as error:self.ctap.credential_mgmt(1,pin_uv_protocol=protocol,pin_uv_param=p.authenticate(token,b'\1'))
+                self.assertEqual(int(error.exception.code),0x33)
     def test_permission_requests_distinguish_missing_type_and_zero(self):
         from test_protocols import agree,encrypt
         ClientPin(self.ctap).set_pin('123456')

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Build, sign, install and manage U2CDKey firmware."""
-import argparse,json,os,subprocess,sys
+import argparse,json,os,subprocess,sys,tempfile
 from pathlib import Path
 
 def parser():
@@ -145,9 +145,12 @@ def main(argv=None):
             args+=['--image',w.path(a.image) if a.image else BUILD/'bundle.bin','--signature',w.path(a.signature),'--public',owner_public()]
         args+=flags('wait_recovery');w.run(ROOT/'tools/update.py',*args);return
     if a.cmd=='package-full':
-        out=w.path(a.output or WORKSPACE/'packages'/('full-v'+str(a.version)+'.zip'));out.parent.mkdir(parents=True,exist_ok=True);template=out.with_suffix('.flash.bin')
-        w.run(ROOT/'tools/full_flash.py','compose','--base-dump',w.configured('original_backup',a.backup),'--build',BUILD,'--signature',w.path(a.signature),'--public',owner_public(),'--output',template)
-        w.run(ROOT/'tools/full_flash.py','pack','--image',template,'--agent',w.path(a.agent) if a.agent else BUILD/'maintenance/image.bin','--key',w.configured('owner_private',a.owner_private),'--version',a.version,'--output',out,'--replace-all' if a.replace_all else '--preserve-state');return
+        out=w.path(a.output or WORKSPACE/'packages'/('full-v'+str(a.version)+'.zip'));out.parent.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix='.package-full-',dir=out.parent) as temporary:
+            template=Path(temporary)/'flash.bin'
+            w.run(ROOT/'tools/full_flash.py','compose','--base-dump',w.configured('original_backup',a.backup),'--build',BUILD,'--signature',w.path(a.signature),'--public',owner_public(),'--output',template)
+            w.run(ROOT/'tools/full_flash.py','pack','--image',template,'--agent',w.path(a.agent) if a.agent else BUILD/'maintenance/image.bin','--key',w.configured('owner_private',a.owner_private),'--version',a.version,'--output',out,'--replace-all' if a.replace_all else '--preserve-state')
+        return
     if a.cmd=='rules':
         import pwd,re
         user=a.user or pwd.getpwuid(os.getuid()).pw_name

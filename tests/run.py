@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-import argparse,ast,datetime,hashlib,json,os,subprocess,sys
+import argparse,ast,datetime,hashlib,json,os,subprocess,sys,tempfile
 from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
@@ -41,12 +41,22 @@ def main():
     commands.insert(0,('variable-import-and-profile-capacity',[sys.executable,str(ROOT/'tests/test_audit_storage.py')]))
     commands.insert(0,('private-output-and-code-accounting',[sys.executable,str(ROOT/'tests/test_audit_tools.py')]))
     commands.insert(0,('source-binding-accounting-and-oem-framing',[sys.executable,str(ROOT/'tests/test_review_integrity.py')]))
+    commands.insert(0,('reviewed-finding-regressions',[sys.executable,str(ROOT/'tests/test_findings.py')]))
+    BUILD.mkdir(parents=True,exist_ok=True);accounted=[];accounting_complete=True
     for name,cmd in commands:
         print('Running',name,flush=True);env=dict(os.environ);env['UBSAN_OPTIONS']='halt_on_error=1:print_stacktrace=1'
         if name=='asan-fuzz':env['ASAN_OPTIONS']='detect_leaks=0'
-        status=subprocess.run(cmd,cwd=ROOT,env=env).returncode;results.append({'check':name,'exit_code':status})
+        unit=len(cmd)>1 and Path(cmd[1]).parent==ROOT/'tests' and Path(cmd[1]).name.startswith('test_')
+        with tempfile.TemporaryDirectory(prefix='suite-',dir=BUILD) as temporary:
+            counts=Path(temporary)/'counts.json';status=subprocess.run([cmd[0],str(ROOT/'tests/run_case.py'),str(counts),*cmd[1:]] if unit else cmd,cwd=ROOT,env=env).returncode;row={'check':name,'exit_code':status}
+            if unit:
+                if counts.exists():
+                    runs=json.loads(counts.read_text())['runs'];row.update({key:sum(r[key] for r in runs) for key in ('tests_run','skipped','failures','errors')});accounted.append(row)
+                else:accounting_complete=False
+            results.append(row)
         if status:break
     count=sum(isinstance(n,ast.FunctionDef) and n.name.startswith('test_') for _,cmd in commands if len(cmd)>1 and Path(cmd[1]).parent==ROOT/'tests' and Path(cmd[1]).name.startswith('test_') for n in ast.walk(ast.parse(Path(cmd[1]).read_text())))
-    meta=json.loads((BUILD/'manifest.json').read_text()) if not args.host_only else {};report={'source_tree_sha256':meta.get('source_tree_sha256'),'images_sha256':{k:v['sha256'] for k,v in meta.get('images',{}).items()},'timestamp_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'bundle_sha256':hashlib.sha256((BUILD/'bundle.bin').read_bytes()).hexdigest() if not args.host_only else None,'checks':results,'all_passed':len(results)==len(commands) and all(x['exit_code']==0 for x in results),'test_cases':count,'fuzz_inputs':100000,'sanitized_storage_replacement_cycles':500,'sanitized_storage_algorithms':['ES256','Ed25519'],'hardware_tests':'not run','ctap_certification':False,'crypto_host_substitution':'OpenSSL P-256 for protocol models; target PKE wrapper lifecycle with driver doubles; BearSSL i15 reference vectors; Monocypher Ed25519 under HOST_TEST; modeled Flash and USB registers','leak_sanitizer':'disabled under ptrace; ASan and UBSan enabled'}
+    fuzz=next((r for r in results if r['check']=='asan-fuzz'),None);quantity=lambda n:n if fuzz and fuzz['exit_code']==0 else None if fuzz else 0
+    meta=json.loads((BUILD/'manifest.json').read_text()) if not args.host_only else {};report={'source_tree_sha256':meta.get('source_tree_sha256'),'images_sha256':{k:v['sha256'] for k,v in meta.get('images',{}).items()},'timestamp_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'bundle_sha256':hashlib.sha256((BUILD/'bundle.bin').read_bytes()).hexdigest() if not args.host_only else None,'checks':results,'all_passed':len(results)==len(commands) and all(x['exit_code']==0 for x in results),'test_cases':sum(r['tests_run']-r['skipped'] for r in accounted) if accounting_complete else None,'skipped_tests':sum(r['skipped'] for r in accounted),'test_case_accounting_complete':accounting_complete,'planned_test_definitions':count,'fuzz_inputs':quantity(100000),'sanitized_storage_replacement_cycles':quantity(500),'sanitized_storage_algorithms':['ES256','Ed25519'] if fuzz and fuzz['exit_code']==0 else [],'hardware_tests':'not run','ctap_certification':False,'crypto_host_substitution':'OpenSSL P-256 for protocol models; target PKE wrapper lifecycle with driver doubles; BearSSL i15 reference vectors; Monocypher Ed25519 under HOST_TEST; modeled Flash and USB registers','leak_sanitizer':'disabled under ptrace; ASan and UBSan enabled'}
     BUILD.mkdir(parents=True,exist_ok=True);(BUILD/('host-validation.json' if args.host_only else 'validation.json')).write_text(json.dumps(report,indent=2)+'\n');return 0 if report['all_passed'] else 1
 if __name__=='__main__':raise SystemExit(main())

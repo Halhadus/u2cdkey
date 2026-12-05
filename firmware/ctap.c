@@ -66,7 +66,7 @@ static unsigned client_pin(const uint8_t *p,unsigned n,uint8_t *out) {
     uint8_t shared[64],h[32],plain[64],hash[32],encrypted[112];Cbor pa,newpin,old;unsigned status=0,permissions=3;Cbor rp;int bound=0;uint8_t rp_hash[32];unsigned extra=protocol==2?16:0;
     if(!shared_from(p,n,3,protocol,shared)) { status=2;goto cleanup; }
     if(sub==3 && state.fido_pin_set) { status=0x30;goto cleanup; }if(sub!=3 && !state.fido_pin_set) { status=0x35;goto cleanup; }
-    if(sub==9) { if(!cbor_find(p,n,9,&c)) { status=0x14;goto cleanup; }if(c.type!=0) { status=0x11;goto cleanup; }permissions=c.size;if(!permissions) { status=2;goto cleanup; }permissions&=0x7fu;if((permissions&8) || ((permissions&64) && permissions!=64)) { status=0x40;goto cleanup; }
+    if(sub==9) { if(!cbor_find(p,n,9,&c)) { status=0x14;goto cleanup; }if(c.type!=0 && c.type!=8) { status=0x11;goto cleanup; }permissions=c.type==8?be32(c.data+4):c.size;if(c.type==0 && !permissions) { status=2;goto cleanup; }permissions&=0x7fu;if((permissions&8) || ((permissions&64) && permissions!=64)) { status=0x40;goto cleanup; }
         bound=cbor_find(p,n,10,&rp);if(bound && (rp.type!=3 || !rp.size)) { status=2;goto cleanup; }if((permissions&3) && !bound) { status=0x14;goto cleanup; }if(bound) hash256(rp.data,rp.size,rp_hash);
     }
     if(sub==3 || sub==4) {
@@ -82,7 +82,7 @@ static unsigned client_pin(const uint8_t *p,unsigned n,uint8_t *out) {
     if(sub==3 || sub==4) {
         if(!crypt(protocol,0,shared,newpin.data,newpin.size,plain)) { status=0x7f;goto cleanup; }unsigned len=0,points=0;while(len<64 && plain[len]) { if((plain[len]&0xc0)!=0x80) points++;len++; }
         if(points<state.min_pin || len>63) { status=0x37;goto cleanup; }for(unsigned i=len;i<64;i++) if(plain[i]) { status=0x37;goto cleanup; }
-        for(unsigned i=0;i<len;) { unsigned b=plain[i++],count=b<0x80?0:b>=0xc2 && b<=0xdf?1:b>=0xe0 && b<=0xef?2:b>=0xf0 && b<=0xf4?3:9;
+        for(unsigned i=0;i<len;) { unsigned b=plain[i++],count=b<0x80?0:b>=0xc2 && b<=0xdf?1:b>=0xe0 && b<=0xef?2:b>=0xf0 && b<=0xf4?3:~0u;
             if(count>len-i) { status=0x37;goto cleanup; }if(count && ((b==0xe0 && plain[i]<0xa0)||(b==0xed && plain[i]>=0xa0)||(b==0xf0 && plain[i]<0x90)||(b==0xf4 && plain[i]>=0x90))) { status=0x37;goto cleanup; }while(count--) if((plain[i++]&0xc0)!=0x80) { status=0x37;goto cleanup; } }
         if(state.pin_complexity && !pin_complexity_ok(plain,len)) { status=0x37;goto cleanup; }
         hash256(plain,len,hash);if(state.force_change && equal(hash,state.fido_pin,16)) { status=0x37;goto cleanup; }memcpy(state.fido_pin,hash,16);state.fido_pin_set=1;state.fido_retries=8;state.pin_len=points;state.force_change=0;if(!random_bytes(state.persistent_tokens,64)) { status=0x7f;goto cleanup; }protocols[0].valid=protocols[1].valid=0;wipe(protocols[0].token,32);wipe(protocols[1].token,32);if(!storage_commit()) status=0x7f;
@@ -97,7 +97,9 @@ static int map_range(const Cbor *v,const uint8_t *end,const uint8_t **p,unsigned
 static int descriptor(const Cbor *v,const uint8_t *end,const uint8_t **id,unsigned *idlen) {
     const uint8_t *p;unsigned n;Cbor a,b;if(!map_range(v,end,&p,&n) || !cbor_text_find(p,n,"id",&a) || a.type!=2 || (!a.size || a.size>1023) || !cbor_text_find(p,n,"type",&b) || b.type!=3 || b.size!=10 || !equal(b.data,"public-key",10)) return 0;*id=a.data;*idlen=a.size;return 1;
 }
-static int option(const uint8_t *p,unsigned n,int key,const char *name,int fallback) { Cbor c,v;const uint8_t *m;unsigned len;if(!cbor_find(p,n,key,&c)) return fallback;if(!map_range(&c,p+n,&m,&len)) return -1;if(!cbor_text_find(m,len,name,&v)) return fallback;if(v.type!=7 || (v.size!=20 && v.size!=21)) return -1;return v.size==21; }
+/* Boolean opt-in flags accept false as disabled; payload extensions keep their own validation. */
+static int boolean(const Cbor *v) { return v->type==7 && (v->size==20 || v->size==21)?v->size==21:-1; }
+static int option(const uint8_t *p,unsigned n,int key,const char *name,int fallback) { Cbor c,v;const uint8_t *m;unsigned len;if(!cbor_find(p,n,key,&c)) return fallback;if(!map_range(&c,p+n,&m,&len)) return -1;if(!cbor_text_find(m,len,name,&v)) return fallback;return boolean(&v); }
 static int hmac_secret(Credential *cred);
 static int retain_hmac(const Cbor *v,const uint8_t *end) {
     const uint8_t *m;unsigned n;Cbor peer,enc,mac,protocol;if(!map_range(v,end,&m,&n) || !cbor_find(m,n,1,&peer) || !val(m,n,2,2,0xffff,&enc) || !val(m,n,3,2,0xffff,&mac)) return 2;
@@ -119,7 +121,7 @@ static unsigned make_credential(const uint8_t *p,unsigned n,uint8_t *out) {
         if(k.type==1 && (k.size==6 || k.size==7) && t.size==10 && equal(t.data,"public-key",10) && !supported) { supported=1;algorithm=k.size==7; }
         if(!cbor_skip(&iter,0)) return 0x12; }if(!supported) return 0x26;
     if(cbor_find(p,n,5,&exclude)) { if(exclude.type!=4 || !exclude.size || exclude.size>32) return 0x15;Cbor it={exclude.data,p+n,0,0,0};for(unsigned i=0;i<exclude.size;i++) { Cbor item=it;const uint8_t *id;unsigned idlen;Credential existing;if(!cbor_read(&item)) return 0x12;int found=descriptor(&item,p+n,&id,&idlen) && credential_open(id,idlen,rp_hash,&existing);if(found && (operation_uv || existing.protection<3)) { wipe(&existing,sizeof(existing));return 0x19; }wipe(&existing,sizeof(existing));if(!cbor_skip(&it,0)) return 0x12; } }
-    int hs=0,protection=1,protect_requested=0,blob_requested=0,blob_len=0,large=0,minpin=0,complex=0,payment=0,hs_mc=0;uint8_t blob[64];if(cbor_find(p,n,6,&extensions)) { if(!map_range(&extensions,p+n,&m,&len)) return 0x12;if(cbor_text_find(m,len,"hmac-secret",&v)) { if(v.type!=7 || v.size!=21) return 0x02;hs=1; }if(cbor_text_find(m,len,"credProtect",&v)) { if(v.type!=0 || v.size<1 || v.size>3) return 2;protection=v.size;protect_requested=1; }if(cbor_text_find(m,len,"credBlob",&v)) { blob_requested=1;if(v.type!=2) return 2;if(v.size<=64) { blob_len=v.size;memcpy(blob,v.data,v.size); }else blob_len=-1; }if(cbor_text_find(m,len,"largeBlobKey",&v)) { if(v.type!=7 || v.size!=21 || !rk) return 0x2c;large=1; }if(cbor_text_find(m,len,"minPinLength",&v)) { if(v.type!=7 || v.size!=21) return 2;for(unsigned i=0;i<state.min_rp_count;i++) if(equal(state.min_rps[i],rp_hash,32)) minpin=1; }if(cbor_text_find(m,len,"pinComplexityPolicy",&v)) { if(v.type!=7 || v.size!=21) return 2;for(unsigned i=0;i<state.min_rp_count;i++) if(equal(state.min_rps[i],rp_hash,32)) complex=1; }if(cbor_text_find(m,len,"thirdPartyPayment",&v)) { if(v.type!=7 || (v.size!=20 && v.size!=21)) return 2;payment=v.size==21; }if(cbor_text_find(m,len,"hmac-secret-mc",&v)) {
+    int hs=0,protection=1,protect_requested=0,blob_requested=0,blob_len=0,large=0,minpin=0,complex=0,payment=0,hs_mc=0;uint8_t blob[64];if(cbor_find(p,n,6,&extensions)) { if(!map_range(&extensions,p+n,&m,&len)) return 0x12;if(cbor_text_find(m,len,"hmac-secret",&v)) { hs=boolean(&v);if(hs<0) return 2; }if(cbor_text_find(m,len,"credProtect",&v)) { if(v.type!=0 || v.size<1 || v.size>3) return 2;protection=v.size;protect_requested=1; }if(cbor_text_find(m,len,"credBlob",&v)) { blob_requested=1;if(v.type!=2) return 2;if(v.size<=64) { blob_len=v.size;memcpy(blob,v.data,v.size); }else blob_len=-1; }if(cbor_text_find(m,len,"largeBlobKey",&v)) { if(boolean(&v)!=1 || !rk) return 0x2c;large=1; }if(cbor_text_find(m,len,"minPinLength",&v)) { int enabled=boolean(&v);if(enabled<0) return 2;if(enabled) for(unsigned i=0;i<state.min_rp_count;i++) if(equal(state.min_rps[i],rp_hash,32)) minpin=1; }if(cbor_text_find(m,len,"pinComplexityPolicy",&v)) { int enabled=boolean(&v);if(enabled<0) return 2;if(enabled) for(unsigned i=0;i<state.min_rp_count;i++) if(equal(state.min_rps[i],rp_hash,32)) complex=1; }if(cbor_text_find(m,len,"thirdPartyPayment",&v)) { payment=boolean(&v);if(payment<0) return 2; }if(cbor_text_find(m,len,"hmac-secret-mc",&v)) {
         if(!hs) return 0x14;int status=retain_hmac(&v,p+n);if(status) return status;hs_mc=1;
     } }
     int packed=1;Cbor formats;if(cbor_find(p,n,11,&formats)) { if(formats.type!=4) { return 0x11; }Cbor it={formats.data,p+n,0,0,0};int selected=0;for(unsigned i=0;i<formats.size;i++) { if(!cbor_read(&it) || it.type!=3) { return 0x11; }if(!selected && it.size==4 && equal(it.data,"none",4)) { packed=0;selected=1; }if(!selected && it.size==6 && equal(it.data,"packed",6)) { packed=1;selected=1; } } }
@@ -155,7 +157,7 @@ static unsigned assertion(uint8_t *out,int first) {
     if(want_large && c->has_large) { cb_int(&w,7);cb_bytes(&w,c->large_key,32); }wipe(ad,sizeof(ad));wipe(sig,72);wipe(c,sizeof(*c));if(w.bad) return 0x7f;assertion_at=ticks();out[0]=0;return (w.p-out)|0x10000u;
 }
 static unsigned get_assertion(const uint8_t *p,unsigned n,uint8_t *out) {
-    Cbor rp,h,list;match_count=match_next=want_payment=0;Cbor payment_ext,payment_value;const uint8_t *payment_map;unsigned payment_len;if(cbor_find(p,n,4,&payment_ext) && map_range(&payment_ext,p+n,&payment_map,&payment_len) && cbor_text_find(payment_map,payment_len,"thirdPartyPayment",&payment_value)) { if(payment_value.type!=7 || payment_value.size!=21) return 2;want_payment=1; }if(!val(p,n,1,3,0xffff,&rp) || !rp.size || !val(p,n,2,2,32,&h)) return 0x14;
+    Cbor rp,h,list;match_count=match_next=want_payment=0;Cbor payment_ext,payment_value;const uint8_t *payment_map;unsigned payment_len;if(cbor_find(p,n,4,&payment_ext) && map_range(&payment_ext,p+n,&payment_map,&payment_len) && cbor_text_find(payment_map,payment_len,"thirdPartyPayment",&payment_value)) { int enabled=boolean(&payment_value);if(enabled<0) return 2;want_payment=enabled; }if(!val(p,n,1,3,0xffff,&rp) || !rp.size || !val(p,n,2,2,32,&h)) return 0x14;
     int up=option(p,n,5,"up",1),uv=option(p,n,5,"uv",0);if(up<0 || uv<0) return 0x2c;if(option(p,n,5,"rk",-2)!=-2) return 0x2b;uint8_t rph[32];hash256(rp.data,rp.size,rph);int s=auth(p,n,6,7,h.data,rph,state.always_uv && up);if(s) return s;if(uv && !operation_uv) return 0x2c;
     /* No-touch operation still uses UP=true by explicit project policy. */
     assertion_flags=(up?1:0)|(operation_uv?4:0);assertion_at=ticks();int has_list=cbor_find(p,n,3,&list);if(has_list && (list.type!=4 || !list.size || list.size>32)) return 0x15;
@@ -168,8 +170,8 @@ static unsigned get_assertion(const uint8_t *p,unsigned n,uint8_t *out) {
     if(cbor_find(p,n,4,&e)) { if(!map_range(&e,p+n,&m,&len)) return 2;
         /* Retain supported HMAC input only, never USB-buffer pointers or unknown extensions. */
         if(cbor_text_find(m,len,"hmac-secret",&v)) { if(!up) return 0x2b;int status=retain_hmac(&v,p+n);if(status) return status; }
-        if(cbor_text_find(m,len,"credBlob",&v)) { if(v.type!=7 || v.size!=21) return 2;want_blob=1; }
-        if(cbor_text_find(m,len,"largeBlobKey",&v)) { if(v.type!=7 || v.size!=21) return 0x2c;want_large=1; }
+        if(cbor_text_find(m,len,"credBlob",&v)) { int enabled=boolean(&v);if(enabled<0) return 2;want_blob=enabled; }
+        if(cbor_text_find(m,len,"largeBlobKey",&v)) { if(boolean(&v)!=1) return 0x2c;want_large=1; }
     }if(up) consume_presence_authorization();return assertion(out,1);
 }
 #include "ctap_management.inc"

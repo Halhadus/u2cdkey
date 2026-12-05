@@ -94,7 +94,7 @@ br_ecdsa_i15_vrfy_raw(const br_ec_impl *impl,
 	if (!br_i15_decode_mod(s, (const unsigned char *)sig + rlen, rlen, n)) {
 		return 0;
 	}
-	if (br_i15_iszero(s)) {
+	if (br_i15_iszero(r) || br_i15_iszero(s)) {
 		return 0;
 	}
 
@@ -139,8 +139,12 @@ br_ecdsa_i15_vrfy_raw(const br_ec_impl *impl,
 	 */
 	ulen = cd->generator_len;
 	memcpy(eU, pk->q, ulen);
-	res = impl->muladd(eU, NULL, ulen,
-		tx, nlen, ty, nlen, cd->curve, poll);
+	if (br_i15_iszero(t2)) {
+		res = impl->mul(eU, ulen, tx, nlen, cd->curve, poll);
+	} else {
+		res = impl->muladd(eU, NULL, ulen,
+			tx, nlen, ty, nlen, cd->curve, poll);
+	}
 
 	/*
 	 * Get the X coordinate, reduce modulo the curve order, and

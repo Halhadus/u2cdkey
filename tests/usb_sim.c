@@ -7,7 +7,7 @@
 #endif
 uint8_t sim_ptr[8],sim_ctrl[8],sim_addr[8],sim_max;
 static uint8_t fifo[8][64],tx[8][64],tx_size[8],pending[8],ctrl_fifo[8],ctrl_tx[8];
-static unsigned cancel_countdown;
+static unsigned cancel_countdown,reset_countdown;
 static uint8_t scheduled_packet[64];
 static unsigned irq_source,ctrl_irq,eps_irq,ctrl_pos,ctrl_len,ctrl_ack;
 unsigned irq_get_src(void) { return irq_source; }
@@ -27,7 +27,7 @@ int usbhw_is_ep_busy(unsigned ep) { return sim_ctrl[ep&7]&1; }
 void wd_clear(void) {}
 uint8_t usb_sim_read(unsigned ep) { ep&=7;if(sim_ptr[ep]>=64) abort();return fifo[ep][sim_ptr[ep]++]; }
 void usb_sim_write(unsigned ep,uint8_t v) { ep&=7;if(sim_ptr[ep]>=64) abort();fifo[ep][sim_ptr[ep]++]=v; }
-void sim_init(void) { memset(sim_ptr,0,8);memset(sim_ctrl,0,8);memset(pending,0,8);cancel_countdown=0;irq_source=ctrl_irq=eps_irq=0;
+void sim_init(void) { memset(sim_ptr,0,8);memset(sim_ctrl,0,8);memset(pending,0,8);cancel_countdown=reset_countdown=0;irq_source=ctrl_irq=eps_irq=0;
 #ifdef U2C_COMMON_ROOT
     UsbCallbacks callbacks={ticks,session_reset,ctap_request,u2f_request,update_request,ctap_channel,storage_load,FIRMWARE_VERSION};usb_bind(&callbacks);
 #endif
@@ -40,4 +40,5 @@ void sim_bus_reset(void) { irq_source|=FLD_IRQ_USB_RST_EN;memset(pending,0,8);us
 
 void sim_schedule_hid(const uint8_t *packet,unsigned polls) { memcpy(scheduled_packet,packet,64);cancel_countdown=polls; }
 void sim_schedule_cancel(unsigned cid,unsigned polls) { memset(scheduled_packet,0,64);putbe32(scheduled_packet,cid);scheduled_packet[4]=0x91;cancel_countdown=polls; }
-void usb_sim_poll_hook(void) { if(!cancel_countdown || !usb_is_executing() || --cancel_countdown) return;memcpy(fifo[5],scheduled_packet,64);sim_ptr[5]=64;sim_ctrl[5]=0;eps_irq|=BIT(5); }
+void sim_schedule_bus_reset(unsigned polls) { reset_countdown=polls; }
+void usb_sim_poll_hook(void) { if(reset_countdown && usb_is_executing() && !--reset_countdown) { irq_source|=FLD_IRQ_USB_RST_EN;memset(pending,0,8); }if(!cancel_countdown || !usb_is_executing() || --cancel_countdown) return;memcpy(fifo[5],scheduled_packet,64);sim_ptr[5]=64;sim_ctrl[5]=0;eps_irq|=BIT(5); }

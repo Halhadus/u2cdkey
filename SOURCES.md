@@ -23,6 +23,6 @@ Monocypher's `sha512_compress` uses one shared 80-round body with the original 1
 
 ## Software ECC and shared services
 
-BearSSL at the revision above also supplies i15 modular/prime-curve arithmetic, ECDSA and RFC 6979 support. The local subset supports P-256 only. `inner.h` limits EC temporaries to 256 bits; other curve selectors are removed from the linked implementation. EC/ECDSA calls carry an explicit polling callback invoked at fixed scalar-byte boundaries. These are project-private API adaptations; scalar formulas and modular arithmetic remain upstream.
+BearSSL at the revision above also supplies i15 modular/prime-curve arithmetic, ECDSA and RFC 6979 support. The local subset supports P-256 only. `inner.h` limits EC temporaries to 256 bits; other curve selectors are removed from the linked implementation. EC/ECDSA calls carry an explicit polling callback invoked at fixed scalar-byte boundaries. The reference verifier rejects zero signature scalars and uses single-point multiplication when the reduced hash is zero, respecting the EC API's nonzero scalar contract. These are project-private API adaptations; scalar formulas and modular arithmetic remain upstream.
 
 The bootloader exports the versioned PKE/HMAC/SHA-256 table and retains shared USB, Flash, power-management and stateless helpers. USB callbacks select application-owned protocol, authorization and storage state. The full-update agent retains an independent SRAM implementation. Shared services are linked into the owner-signed bootloader.

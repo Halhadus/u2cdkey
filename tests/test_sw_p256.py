@@ -20,4 +20,11 @@ class SoftwareP256Tests(unittest.TestCase):
         self.assertEqual(set(counts),{32})
     def test_rfc6979_sha256_sample(self):
         d=bytes.fromhex('c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721');h=hashlib.sha256(b'sample').digest();sig=ctypes.create_string_buffer(64);self.assertEqual(self.lib.sw_p256_sign(d,h,sig,self.callback),1);self.assertEqual(sig.raw.hex(),'efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8')
+    def test_zero_hash_representatives_and_invalid_scalars(self):
+        order=0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551;private=ec.derive_private_key(7,ec.SECP256R1());q=self.public((7).to_bytes(32,'big'))
+        for value in (0,order,1,order-1,order+1):
+            digest=value.to_bytes(32,'big');der=private.sign(digest,ec.ECDSA(utils.Prehashed(hashes.SHA256())));r,s=utils.decode_dss_signature(der);signature=r.to_bytes(32,'big')+s.to_bytes(32,'big');self.assertEqual(self.lib.sw_p256_verify(q,digest,signature,self.callback),1)
+            for a,b in ((0,s),(r,0),(order,s),(r,order)):
+                self.assertEqual(self.lib.sw_p256_verify(q,digest,a.to_bytes(32,'big')+b.to_bytes(32,'big'),self.callback),0)
+            invalid=bytearray(signature);invalid[0]^=1;self.assertEqual(self.lib.sw_p256_verify(q,digest,bytes(invalid),self.callback),0)
 if __name__=='__main__':unittest.main(verbosity=2)

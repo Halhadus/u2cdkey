@@ -49,7 +49,7 @@ int tlv_find(const uint8_t *p,unsigned n,unsigned tag,const uint8_t **v,unsigned
 
 /* Valid UTF-8, truncated only at complete code point boundaries. */
 unsigned utf8_copy(uint8_t *out,unsigned cap,const uint8_t *in,unsigned n) {
-    unsigned written=0;for(unsigned i=0;i<n;) { unsigned start=i,b=in[i++],extra=b<0x80?0:b>=0xc2 && b<=0xdf?1:b>=0xe0 && b<=0xef?2:b>=0xf0 && b<=0xf4?3:9;
+    unsigned written=0;for(unsigned i=0;i<n;) { unsigned start=i,b=in[i++],extra=b<0x80?0:b>=0xc2 && b<=0xdf?1:b>=0xe0 && b<=0xef?2:b>=0xf0 && b<=0xf4?3:~0u;
         if(extra>n-i || (extra && ((b==0xe0 && in[i]<0xa0)||(b==0xed && in[i]>=0xa0)||(b==0xf0 && in[i]<0x90)||(b==0xf4 && in[i]>=0x90)))) return 255;for(unsigned k=0;k<extra;k++) if((in[i++]&0xc0)!=0x80) return 255;
         if(i<=cap) { memcpy(out+written,in+start,i-start);written=i; }
     }return written;

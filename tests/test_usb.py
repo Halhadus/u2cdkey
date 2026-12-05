@@ -83,6 +83,16 @@ class UsbTests(unittest.TestCase):
         controls=(ctypes.c_uint8*8).in_dll(LIB,'sim_ctrl');controls[2]=1;self.assertEqual(LIB.sim_out(2,bytes(64),64),0)
     def test_bus_reset_invalidates_channels(self):
         hid_send(0xffffffff,6,b'abcdefgh');_,v=hid_receive();cid=int.from_bytes(v[8:12],'big');LIB.sim_bus_reset();setup(bytes.fromhex('0009010000000000'));hid_send(cid,1,b'old');self.assertEqual(hid_receive(),(0xbf,b'\x0b'))
+    def test_bus_reset_during_assertion_lease_recovers_without_reboot(self):
+        import cbor2
+        for boundary in (1,2):
+            with self.subTest(boundary=boundary):
+                self.setUp();credential,public,_,_=helpers.mc(resident=True);hid_send(0xffffffff,6,b'lease001');_,r=hid_receive();cid=int.from_bytes(r[8:12],'big');request=b'\2'+cbor2.dumps({1:'example.com',2:bytes(32),3:[{'type':'public-key','id':credential}]},canonical=True)
+                LIB.sim_schedule_bus_reset(boundary);hid_send(cid,0x10,request);poll();setup(bytes.fromhex('0009010000000000'));self.assertTrue(LIB.host_storage_ok());self.assertEqual(LIB.credential_count(),1)
+                hid_send(0xffffffff,6,b'lease002');_,r=hid_receive();fresh=int.from_bytes(r[8:12],'big');self.assertNotEqual(cid,fresh);hid_send(fresh,0x10,request);command,response=hid_receive();self.assertEqual(command,0x90);result=helpers.decoded(response);self.assertGreater(int.from_bytes(result[2][33:37],'big'),0)
+                from cryptography.hazmat.primitives import hashes
+                from cryptography.hazmat.primitives.asymmetric import ec
+                public.verify(result[3],result[2]+bytes(32),ec.ECDSA(hashes.SHA256()));LIB.host_reboot();self.assertTrue(LIB.host_storage_ok());self.assertEqual(LIB.credential_count(),1)
     def test_cancel_before_and_after_persistent_boundary(self):
         import cbor2
         hid_send(0xffffffff,6,b'cancel12');_,v=hid_receive();cid=int.from_bytes(v[8:12],'big');d={1:bytes(32),2:{'id':'example.com'},3:{'id':b'user'},4:[{'alg':-7,'type':'public-key'}],7:{'rk':True}};payload=b'\x01'+cbor2.dumps(d,canonical=True)

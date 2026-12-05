@@ -40,6 +40,14 @@ class ArchiveTests(unittest.TestCase):
         client.close(True)
     def test_empty_user_handle_round_trip_and_reboot(self):
         row,_=self.record(16,-8);row[3]=b'';self.import_rows([row]);self.lib.host_reboot();result,_=self.assertion(row);self.assertEqual(result.user['id'],b'');self.assertEqual(archive.from_json(archive.to_json(row)),row)
+    def test_same_external_id_across_rps_uses_authorized_scope(self):
+        import test_protocols as v
+        for protocol in (1,2):
+            with self.subTest(protocol=protocol):
+                self.setUp();first,_=self.record();first[2]='first.invalid';second={**first,2:'second.invalid',3:b'second'};self.import_rows([first,second]);descriptor={'type':'public-key','id':first[1]};params={2:descriptor,3:{'id':second[3],'name':'updated'}}
+                token=v.token(p=protocol,permissions=4,rp=None);self.assertEqual(v.management(token,6,{2:descriptor},protocol),b'\2');self.assertEqual(v.management(token,7,params,protocol),b'\2');self.assertEqual(self.lib.credential_count(),2)
+                token=v.token(p=protocol,permissions=4,rp='second.invalid');support.decoded(v.management(token,7,params,protocol));rows=support.decoded(v.management(token,4,{1:hashlib.sha256(b'second.invalid').digest()},protocol));self.assertEqual(rows[6]['name'],'updated');support.decoded(v.management(token,6,{2:descriptor},protocol));self.assertEqual(self.lib.credential_count(),1)
+                token=v.token(p=protocol,permissions=4,rp='second.invalid');self.assertEqual(v.management(token,6,{2:descriptor},protocol),b'\x33');self.lib.host_reboot();self.assertTrue(self.lib.host_storage_ok());result,_=self.assertion(first);self.assertEqual(result.credential['id'],first[1])
     def assertion(self,record):
         pin=ClientPin(self.ctap);token=pin.get_pin_token('123456',ClientPin.PERMISSION.GET_ASSERTION,record[2]);h=hashlib.sha256(os.urandom(16)).digest();result=self.ctap.get_assertion(record[2],h,[{'type':'public-key','id':record[1]}],pin_uv_param=pin.protocol.authenticate(token,h),pin_uv_protocol=2);return result,h
     def test_imported_identifiers_algorithms_and_signature_binding(self):
